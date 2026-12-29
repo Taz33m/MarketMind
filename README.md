@@ -2,6 +2,24 @@
 
 MarketMind is a market intelligence and paper-trading platform that combines live market data, ML-assisted analysis, and a web-based research workflow for equities and related asset classes.
 
+## Connect your agent
+
+[Download the standalone agent kit](https://github.com/barbarakotlan/MarketMind/releases/download/agent-v0.1.0/MarketMind-Agent-v0.1.0.zip)
+and extract it. With Node.js 20+ you can explore six simulated stocks offline
+without installing packages, starting the app or supplying API keys.
+
+From the extracted folder, try a lesson, compare two forecasts and print the
+configuration for a local MCP assistant.
+
+```sh
+node dist/marketmind.cjs learn ensemble NVDA
+node dist/marketmind.cjs compare NVDA AMD
+node dist/marketmind.cjs setup
+```
+
+The [agent guide](./packages/agent/README.md) covers the CLI, MCP server,
+Learn and Research skill, optional API access and building from source.
+
 ## Overview
 
 MarketMind brings together market data, forecasting, evaluation, and portfolio simulation in a single codebase. The application includes a React frontend for interactive workflows and a Flask backend that handles market data retrieval, analytics, model execution, evaluation, and authenticated user state.
