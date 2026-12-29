@@ -24,6 +24,9 @@ class ForecastRegressionTests(unittest.TestCase):
     def setUp(self):
         p._CACHE.clear()
         self.addCleanup(p._CACHE.clear)
+        limiter = patch.object(api.limiter, "enabled", False)
+        limiter.start()
+        self.addCleanup(limiter.stop)
 
     def test_mm01_pinned_stack_runs_offline_forecast(self):
         # Exercise the lazy MLForecast/CatBoost import which a mocked route misses.
@@ -31,9 +34,16 @@ class ForecastRegressionTests(unittest.TestCase):
                 patch.object(api.yf, "Ticker") as ticker, \
                 patch.object(api, "verify_clerk_token", return_value={"sub": "forecast-test"}):
             ticker.return_value.info = {"symbol": "TEST"}
-            result = api.app.test_client().get("/predict/LinReg/TEST", headers={"Authorization": "Bearer test"})
-        self.assertEqual(result.status_code, 200, result.get_json())
-        self.assertEqual(len(result.get_json()["predictions"]), 7)
+            client = api.app.test_client()
+            for route in ("/predict/LinReg/TEST", "/predict/ensemble/TEST", "/evaluate/TEST?test_days=10"):
+                with self.subTest(route=route):
+                    result = client.get(route, headers={"Authorization": "Bearer test"})
+                    payload = result.get_json()
+                    self.assertEqual(result.status_code, 200, payload)
+                    if route.startswith("/evaluate"):
+                        self.assertEqual(len(payload["models"]["ensemble"]["predictions"]), 10)
+                    else:
+                        self.assertEqual(len(payload["predictions"]), 7)
         self.assertIn("catboost", p._build_ml_models())
 
     def test_mm05_volume_only_affects_subsequent_sessions(self):

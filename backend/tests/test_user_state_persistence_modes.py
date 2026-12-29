@@ -79,6 +79,13 @@ class UserStatePersistenceModeTests(unittest.TestCase):
     def _user_file(self, user_id, filename):
         return os.path.join(backend_api.USER_DATA_DIR, user_id, filename)
 
+    def _concurrency_databases(self):
+        # The optional URL points only at CI's migrated, disposable Postgres.
+        databases = [("json", ""), ("postgres", backend_api.DATABASE_URL)]
+        if os.getenv("MARKETMIND_TEST_POSTGRES_URL"):
+            databases.append(("postgres", os.environ["MARKETMIND_TEST_POSTGRES_URL"]))
+        return databases
+
     def _smart_alert(self, prompt):
         from unittest.mock import patch
         with patch.object(backend_api.limiter, "enabled", False):
@@ -93,6 +100,7 @@ class UserStatePersistenceModeTests(unittest.TestCase):
                 self.assertEqual(result.status_code, 200, result.get_json())
                 rule = result.get_json()["alert"]
                 self.assertEqual((rule["ticker"], rule["target_price"]), ("AAPL", 210))
+            self.assertEqual(self._smart_alert("Email me if Apple gains 5%").get_json()["alert"]["ticker"], "AAPL")
             self.assertEqual(self._smart_alert("Notify me when it gains 5%").status_code, 400)
             self.assertEqual(self._smart_alert("AAPL or TSLA gains 5%").status_code, 400)
 
@@ -141,6 +149,40 @@ class UserStatePersistenceModeTests(unittest.TestCase):
             self.assertEqual(state["positions"], {})
             self.assertAlmostEqual(state["cash"], 10000.40)
 
+    def test_mm02_simultaneous_orders_cannot_spend_the_same_cash(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from unittest.mock import patch
+        import uuid
+
+        for mode, url in self._concurrency_databases():
+            with self.subTest(mode=mode, database=url.split(":")[0]):
+                self._set_mode(mode)
+                backend_api.DATABASE_URL = url
+                user = "parallel_" + uuid.uuid4().hex
+                backend_api.load_prediction_portfolio(user)
+                ready = Barrier(2, timeout=10)
+
+                def quote(market, exchange):
+                    ready.wait()
+                    return {"id": market, "question": market, "is_open": True, "prices": {"Yes": 0.5}}
+
+                def buy(market):
+                    client = backend_api.app.test_client()
+                    return client.post("/prediction-markets/buy", headers=self._auth_headers(user),
+                                       json={"market_id": market, "outcome": "Yes", "contracts": 15000})
+
+                with patch.object(backend_api, "pm_get_market", quote), \
+                        patch.object(backend_api.limiter, "enabled", False), \
+                        ThreadPoolExecutor(max_workers=2) as pool:
+                    results = list(pool.map(buy, ["A", "B"]))
+                self.assertEqual(sorted(r.status_code for r in results), [200, 400],
+                                 [r.get_json() for r in results])
+                state = backend_api.load_prediction_portfolio(user)
+                self.assertEqual(state["cash"], 2500)
+                self.assertEqual(len(state["trade_history"]), 1)
+                self.assertEqual(len(state["positions"]), 1)
+
     def test_mm02_interleaved_prediction_orders_commit_once_and_never_oversell(self):
         from unittest.mock import patch
 
@@ -186,6 +228,32 @@ class UserStatePersistenceModeTests(unittest.TestCase):
                     self.assertEqual(len(state["trade_history"]), 3)
                     if mode == "dual":
                         self.assertEqual(backend_api._load_prediction_portfolio_json(user_id)["cash"], 9995)
+
+    def test_mm03_simultaneous_workers_move_a_rule_only_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from unittest.mock import patch
+        import pandas as pd
+        import uuid
+
+        for mode, url in self._concurrency_databases():
+            with self.subTest(mode=mode, database=url.split(":")[0]):
+                self._set_mode(mode)
+                backend_api.DATABASE_URL = url
+                user = "alert_" + uuid.uuid4().hex
+                rule = {"id": str(uuid.uuid4()), "ticker": "AAA", "condition": "above", "target_price": 100}
+                backend_api.update_notifications(user, lambda state: state["active"].append(rule))
+                ready = Barrier(2, timeout=10)
+
+                def prices(*args, **kwargs):
+                    ready.wait()
+                    return pd.DataFrame({"Close": [101.]})
+
+                with patch.object(backend_api.yf, "download", prices), ThreadPoolExecutor(max_workers=2) as pool:
+                    list(pool.map(backend_api._check_alerts_for_user, [user, user]))
+                state = backend_api.load_notifications(user)
+                self.assertEqual(state["active"], [])
+                self.assertEqual([item["alert_rule_id"] for item in state["triggered"]], [rule["id"]])
 
     def test_mm03_worker_preserves_new_rules_and_respects_deletions(self):
         import pandas as pd
