@@ -61,7 +61,7 @@ def _alert_ticker(prompt, regex):
         ME MY I WE US THE IS AT ON IN TO FOR OF BY AN UP DO GO OR IF BE ARE IT AS HI LO NEW OLD
         BIG BUY SELL ALERT NOTIFY TELL SHOW WHEN WHAT WHERE HOW WHY WHO DROP FALL RISE GAIN TODAY
         NEWS REPORT DATA INFO THIS THAT THESE THOSE DROPS FALLS RISES GAINS DOWN ABOVE BELOW PRICE
-        HITS GOES AND STOCK THAN UNDER LESS MORE DAY A SEND
+        HITS GOES AND STOCK THAN UNDER LESS MORE DAY A SEND EMAIL
     """.split())
     marked = regex.findall(r'\$([A-Za-z]{1,5}(?:[.-][A-Za-z]{1,4})?)\b', prompt)
     symbols = {s.upper() for s in marked}
@@ -112,7 +112,7 @@ def create_smart_alert_handler(
         detected_ticker = _alert_ticker(prompt, re_module)
         if not detected_ticker:
             return jsonify_fn({
-                'error': 'Could not identify a specific stock or asset. Try mentioning "Apple", "TSLA", or "Bitcoin".'
+                'error': 'Please specify one asset, such as "Apple", "TSLA", or "Bitcoin".'
             }), 400
 
         alert_type = 'price'
@@ -125,14 +125,18 @@ def create_smart_alert_handler(
             target_price = 0
         else:
             is_drop = any(x in prompt_lower for x in ['drop', 'fall', 'below', 'less', 'under', 'loss', 'down', 'crash'])
+            pct_match = re_module.search(r'([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:%|percent\b)', prompt_lower)
+            if not pct_match and ('%' in prompt or re_module.search(r'\bpercent\b', prompt_lower)):
+                return jsonify_fn({"error": "Specify a numeric percentage change."}), 400
+            if pct_match and pct_match.group(1).startswith('-'):
+                is_drop = True
             condition = 'below' if is_drop else 'above'
 
-            pct_match = re_module.search(r'(\d+(?:\.\d+)?)\s*(?:%|percent\b)', prompt_lower)
             price_match = re_module.search(r'\$\s?(\d+(?:\.\d+)?)', prompt)
             number_match = re_module.search(r'\b(\d+(?:\.\d+)?)\b', prompt)
             absolute = price_match or number_match
             if pct_match or not absolute:
-                pct = float(pct_match.group(1)) if pct_match else 1.0
+                pct = abs(float(pct_match.group(1))) if pct_match else 1.0
                 if not math.isfinite(pct) or pct <= 0 or (is_drop and pct >= 100):
                     return jsonify_fn({"error": "Invalid percentage change."}), 400
                 current_price = _alert_quote(yf_module, detected_ticker)

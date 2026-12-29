@@ -774,7 +774,7 @@ def get_paper_history_handler(
 
     try:
         close_prices_raw = hist_data.get('Close')
-        if close_prices_raw is None or (len(all_tickers) > 1 and isinstance(close_prices_raw, pd_module.Series)):
+        if hist_data.empty or close_prices_raw is None or (len(all_tickers) > 1 and isinstance(close_prices_raw, pd_module.Series)):
             close_prices = pd_module.DataFrame()
         else:
             close_prices = _normalize_close_prices(

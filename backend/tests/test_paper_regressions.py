@@ -67,6 +67,7 @@ class PaperRegressionTests(unittest.TestCase):
         result = self.history("1w", state)
         self.assertEqual(result["values"][-1], 100000)
         self.assertIn(symbol, result["estimated_tickers"])
+        self.assertEqual(self.history("1w", state, quotes.iloc[:0])["values"][-1], 100000)
 
     def test_mm14_day_and_week_limit_daily_observations(self):
         state = {"transactions": [dict(type="BUY", ticker="AAA", date="2025-01-02", shares=1, total=100)]}
@@ -75,3 +76,22 @@ class PaperRegressionTests(unittest.TestCase):
             self.assertEqual((result["dates"][0], result["dates"][-1]), (start, "2025-04-02"))
             self.assertEqual(len(result["values"]), count)
         self.assertEqual(self.history("typo", state)[1], 400)
+
+    def test_mm13_sql_trade_events_reconcile_with_portfolio_cash(self):
+        from datetime import datetime, timezone
+        import tempfile
+        from user_state_store import execute_paper_trade_transaction, load_portfolio, session_scope, reset_runtime_state
+        with tempfile.TemporaryDirectory() as tmp:
+            url = f"sqlite:///{tmp}/ledger.sqlite"
+            try:
+                for day, action, price in [(1, "BUY_OPTION", 2.), (2, "SELL_OPTION", 4.)]:
+                    execute_paper_trade_transaction(
+                        url, "test", action=action, symbol="AAA250418C00100000", quantity=1, price=price,
+                        occurred_at=datetime(2025, 4, day, 15, tzinfo=timezone.utc),
+                    )
+                with session_scope(url) as session:
+                    state = load_portfolio(session, "test")
+                self.assertEqual(state["cash"], 100200)
+                self.assertEqual(self.history("1d", state)["values"], [100000, state["cash"]])
+            finally:
+                reset_runtime_state()

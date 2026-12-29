@@ -113,11 +113,13 @@ class UserStatePersistenceModeTests(unittest.TestCase):
                 self.assertEqual(self._smart_alert("Tell me when TSLA drops 5%").status_code, 503)
             ticker.return_value.info = {"regularMarketPrice": 200}
             self.assertEqual(self._smart_alert("TSLA drops 5 %").get_json()["alert"]["target_price"], 190)
+            self.assertEqual(self._smart_alert("TSLA -0.5%").get_json()["alert"]["target_price"], 199)
+            self.assertEqual(self._smart_alert("TSLA drops some percent").status_code, 400)
             ticker.side_effect = RuntimeError("offline")
             self.assertEqual(self._smart_alert("TSLA drops 5%").status_code, 503)
             self.assertEqual(self._smart_alert("TSLA below $125").status_code, 200)
         saved = backend_api.load_notifications("user_a")
-        self.assertEqual([r["target_price"] for r in saved["active"]], [190, 125])
+        self.assertEqual([r["target_price"] for r in saved["active"]], [190, 199, 125])
 
     def test_mm09_sell_uses_directory_then_exact_id_for_a_held_contract(self):
         from unittest.mock import Mock, patch
