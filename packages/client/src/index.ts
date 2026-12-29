@@ -38,23 +38,13 @@ export interface OptionsChainResponse {
 
 export type OptionsSuggestionResponse = Record<string, unknown>;
 
-export interface ForexConvertResponse {
-  from: string;
-  to: string;
-  rate: number;
-  [key: string]: unknown;
-}
+export type ForexConvertResponse = components["schemas"]["ConversionResponseV2"];
 
 export interface ForexCurrenciesResponse {
   currencies: Array<Record<string, unknown>>;
 }
 
-export interface CryptoConvertResponse {
-  from: string;
-  to: string;
-  rate: number;
-  [key: string]: unknown;
-}
+export type CryptoConvertResponse = components["schemas"]["ConversionResponseV2"];
 
 export interface CryptoListResponse {
   assets: Array<Record<string, unknown>>;
@@ -64,12 +54,7 @@ export interface CryptoCurrenciesResponse {
   currencies: Array<Record<string, unknown>>;
 }
 
-export interface CommodityPriceResponse {
-  commodity: string;
-  period: string;
-  points: Array<Record<string, unknown>>;
-  [key: string]: unknown;
-}
+export type CommodityPriceResponse = components["schemas"]["CommodityPriceResponseV2"];
 
 export interface CommoditiesListResponse {
   commodities: Array<Record<string, unknown>>;

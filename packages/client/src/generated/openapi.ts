@@ -667,9 +667,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            [key: string]: unknown;
-                        };
+                        "application/json": components["schemas"]["ConversionResponseV2"];
                     };
                 };
                 401: components["responses"]["PublicAuthError"];
@@ -752,7 +750,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["ConversionResponseV2"];
+                    };
                 };
                 401: components["responses"]["PublicAuthError"];
                 404: components["responses"]["PublicNotFoundError"];
@@ -865,7 +865,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["CommodityPriceResponseV2"];
+                    };
                 };
                 401: components["responses"]["PublicAuthError"];
                 404: components["responses"]["PublicNotFoundError"];
@@ -1111,6 +1113,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ConversionResponseV2: {
+            from: string;
+            to: string;
+            rate: number;
+        } & {
+            [key: string]: unknown;
+        };
+        CommodityPriceResponseV2: {
+            commodity: string;
+            period: string;
+            points: {
+                /** Format: date */
+                date: string;
+                close: number;
+            }[];
+        } & {
+            [key: string]: unknown;
+        };
         HealthResponse: {
             /** @example ok */
             status: string;

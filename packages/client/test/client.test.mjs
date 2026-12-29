@@ -139,3 +139,28 @@ test("client translates API errors into MarketMindApiError", async () => {
     }
   );
 });
+
+test("MM-20 conversion and commodity methods forward queries and expose v2 fields", async () => {
+  const client = new MarketMindClient({
+    apiKey: "fixture",
+    fetch: async (input) => {
+      const { pathname, searchParams } = new URL(input);
+      if (pathname.endsWith("/commodities/price/GC%3DF")) {
+        return Response.json({
+          commodity: "GC=F", period: searchParams.get("period"),
+          points: [{ date: "2025-01-03", close: 2 }],
+        });
+      }
+      assert.match(pathname, /\/(forex|crypto)\/convert$/);
+      return Response.json({ from: searchParams.get("from"), to: searchParams.get("to"), rate: 1.25 });
+    },
+  });
+  for (const [method, from, to] of [["forex", "USD", "EUR"], ["crypto", "BTC", "USD"]]) {
+    const conversion = await client[method].convert({ from, to });
+    assert.deepEqual(conversion, { from, to, rate: 1.25 });
+  }
+  const series = await client.commodities.price("GC=F", { period: "1mo" });
+  assert.equal(series.commodity, "GC=F");
+  assert.equal(series.period, "1mo");
+  assert.equal(series.points[0].close, 2);
+});
