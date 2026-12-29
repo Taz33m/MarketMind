@@ -10,6 +10,7 @@ vi.mock('./ui/ModelComparisonCard', () => ({ default: () => <div data-testid="mo
 
 vi.mock('../config/api', () => ({
     API_ENDPOINTS: {
+        PREDICTION_MODELS: '/predict/models',
         PREDICT: vi.fn((model, ticker) => `/predict/${model}/${ticker}`),
         PREDICT_ENSEMBLE: vi.fn((ticker) => `/predict/ensemble/${ticker}`),
     },
@@ -46,6 +47,17 @@ describe('PredictionsPage', () => {
         expect(apiRequest.mock.calls[0][0]).toBe('/predict/ensemble/AAPL');
     });
 
+    test.each([['LightGBM', 'CatBoost'], ['CatBoost', 'LightGBM']])(
+        'only offers the available optional provider %s', async (available, unavailable) => {
+            apiRequest.mockResolvedValueOnce({ optionalModels: { [available]: true, [unavailable]: false } });
+            render(<NavigationProvider><PredictionsPage /></NavigationProvider>);
+            fireEvent.click(screen.getByRole('button', { name: 'Single Model' }));
+            expect(apiRequest).toHaveBeenCalledWith('/predict/models');
+            expect(await screen.findByRole('button', { name: available })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: unavailable })).toBeNull();
+        }
+    );
+
     test('uses a valid default model in single-model mode', async () => {
         render(<NavigationProvider><PredictionsPage /></NavigationProvider>);
 
@@ -59,7 +71,7 @@ describe('PredictionsPage', () => {
             expect(API_ENDPOINTS.PREDICT).toHaveBeenCalledWith('LinReg', 'AAPL');
         });
         expect(apiRequest).toHaveBeenCalled();
-        expect(apiRequest.mock.calls[0][0]).toBe('/predict/LinReg/AAPL');
+        expect(apiRequest).toHaveBeenCalledWith('/predict/LinReg/AAPL');
     });
 
     test('uses the selected single model', async () => {
@@ -76,6 +88,6 @@ describe('PredictionsPage', () => {
             expect(API_ENDPOINTS.PREDICT).toHaveBeenCalledWith('RandomForest', 'AAPL');
         });
         expect(apiRequest).toHaveBeenCalled();
-        expect(apiRequest.mock.calls[0][0]).toBe('/predict/RandomForest/AAPL');
+        expect(apiRequest).toHaveBeenCalledWith('/predict/RandomForest/AAPL');
     });
 });

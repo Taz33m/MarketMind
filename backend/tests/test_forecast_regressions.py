@@ -44,7 +44,25 @@ class ForecastRegressionTests(unittest.TestCase):
                         self.assertEqual(len(payload["models"]["ensemble"]["predictions"]), 10)
                     else:
                         self.assertEqual(len(payload["predictions"]), 7)
-        self.assertIn("catboost", p._build_ml_models())
+        models = p._build_ml_models()
+        self.assertIn("linear_regression", models)
+        for name, available in p.optional_model_availability().items():
+            self.assertEqual(name.lower() in models, available)
+
+    def test_optional_models_are_discovered_and_missing_providers_fail_before_fetch(self):
+        client = api.app.test_client()
+        self.assertEqual(client.get("/predict/models").status_code, 401)
+        headers = {"Authorization": "Bearer test"}
+        with patch.object(api, "verify_clerk_token", return_value={"sub": "forecast-test"}), \
+                patch.object(p, "LIGHTGBM_AVAILABLE", False), patch.object(p, "CATBOOST_AVAILABLE", False), \
+                patch.object(api.yf, "Ticker") as ticker:
+            self.assertEqual(client.get("/predict/models", headers=headers).get_json(),
+                             {"optionalModels": {"LightGBM": False, "CatBoost": False}})
+            for model in ("LightGBM", "CatBoost"):
+                self.assertEqual(client.get(f"/predict/{model}/TEST", headers=headers).status_code, 503)
+            ticker.assert_not_called()
+            with patch.object(p, "CATBOOST_AVAILABLE", True):
+                self.assertTrue(client.get("/predict/models", headers=headers).get_json()["optionalModels"]["CatBoost"])
 
     def test_mm05_volume_only_affects_subsequent_sessions(self):
         data = bars()

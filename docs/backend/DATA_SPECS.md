@@ -193,8 +193,14 @@ The live production ensemble is a weighted average of:
 - `random_forest`
 - `xgboost`
 - `gradient_boosting`
-- `lightgbm`
-- `catboost`
+- `lightgbm` (optional)
+- `catboost` (optional)
+
+The default installation omits LightGBM and CatBoost pending patched releases of LightGBM
+and Pillow, a transitive dependency of CatBoost. For deployments with separately managed
+providers, verify NumPy compatibility with the offline forecast regression suite. In particular,
+CatBoost 1.2.5 is incompatible with the pinned NumPy 2 stack. The API advertises importable
+optional providers at `GET /predict/models` and returns HTTP 503 for an unavailable provider.
 
 The ensemble uses available validated components. LSTM and Transformer have independent forecast routes.
 Volume ratios use the preceding session. Future sessions carry the latest observed ratios forward.

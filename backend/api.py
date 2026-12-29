@@ -1606,11 +1606,21 @@ def get_option_suggestion(ticker):
 
 
 # --- ML Endpoints ---
+@api_bp.route('/predict/models')
+@require_auth
+@require_capability(authz.Capabilities.PREDICTIONS_RUN)
+@limiter.limit(RateLimits.LIGHT)
+def prediction_models():
+    return jsonify({"optionalModels": prediction_service.optional_model_availability()})
+
+
 @api_bp.route('/predict/<string:model>/<string:ticker>')
 @require_auth
 @require_capability(authz.Capabilities.PREDICTIONS_RUN)
 @limiter.limit(RateLimits.HEAVY)
 def predict_stock(model, ticker):
+    if not prediction_service.optional_model_availability().get(model, True):
+        return jsonify({"error": f"{model} is unavailable on this server."}), 503
     response = market_data_handlers.predict_stock_handler(
         model,
         ticker,

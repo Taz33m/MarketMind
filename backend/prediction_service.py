@@ -270,6 +270,10 @@ def _build_mlforecast(models: Dict[str, Any]) -> MLForecast:
     )
 
 
+def optional_model_availability() -> Dict[str, bool]:
+    return {"LightGBM": LIGHTGBM_AVAILABLE, "CatBoost": CATBOOST_AVAILABLE}
+
+
 def _build_ml_models() -> Dict[str, Any]:
     models: Dict[str, Any] = {
         "linear_regression": LinearRegression(),

@@ -3,6 +3,7 @@ import StockPredictionCard from './ui/StockPredictionCard';
 import PredictionChart from './charts/PredictionChart';
 import ModelComparisonCard from './ui/ModelComparisonCard';
 import { API_ENDPOINTS, apiRequest } from '../config/api';
+import { useApiData } from '../hooks/useApiData';
 import { useNavigation } from '../context/NavigationContext';
 
 const DEFAULT_SINGLE_MODEL = 'LinReg';
@@ -15,6 +16,10 @@ const PredictionsPage = () => {
     const [error, setError] = useState('');
     const [useEnsemble, setUseEnsemble] = useState(true);
     const [useModel, setUseModel] = useState(DEFAULT_SINGLE_MODEL);
+
+    const { data: modelInfo, refetch: fetchModels } = useApiData(
+        () => apiRequest(API_ENDPOINTS.PREDICTION_MODELS), [], { immediate: false }
+    );
 
     const buildPredictionEndpoint = (searchTicker) => {
         const selectedModel = useModel || DEFAULT_SINGLE_MODEL;
@@ -65,6 +70,7 @@ const PredictionsPage = () => {
 
     const handleSelectSingleModelMode = () => {
         setUseEnsemble(false);
+        if (!modelInfo) fetchModels();
         if (!useModel) {
             setUseModel(DEFAULT_SINGLE_MODEL);
         }
@@ -167,12 +173,11 @@ const PredictionsPage = () => {
                                 <button type="button" onClick={() => setUseModel('GradientBoosting')} className={modelButtonClass(useModel === 'GradientBoosting')}>
                                     Gradient Boosting
                                 </button>
-                                <button type="button" onClick={() => setUseModel('LightGBM')} className={modelButtonClass(useModel === 'LightGBM')}>
-                                    LightGBM
-                                </button>
-                                <button type="button" onClick={() => setUseModel('CatBoost')} className={modelButtonClass(useModel === 'CatBoost')}>
-                                    CatBoost
-                                </button>
+                                {['LightGBM', 'CatBoost'].map(model => modelInfo?.optionalModels?.[model] && (
+                                    <button key={model} type="button" onClick={() => setUseModel(model)} className={modelButtonClass(useModel === model)}>
+                                        {model}
+                                    </button>
+                                ))}
                                 <button type="button" onClick={() => setUseModel('LSTM')} className={modelButtonClass(useModel === 'LSTM')}>
                                     LSTM
                                 </button>
