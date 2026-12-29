@@ -162,45 +162,21 @@ def get_stock_data_with_fallback(ticker, min_days=300):
 
 
 def validate_and_clean_data(df):
-    """
-    Validate and clean stock data according to docs/backend/DATA_SPECS.md
-    
-    Requirements:
-    - No missing values in Close
-    - Remove outliers (>3 std deviations)
-    - Handle gaps
-    - Minimum 300 days
-    """
+    """Keep genuine moves on the session timeline. Flag outliers for diagnostics."""
     if df is None or df.empty:
         return None
-    
-    original_len = len(df)
-    
-    # 1. Remove rows with missing Close prices
-    df = df[df['Close'].notna()].copy()
-    
-    # 2. Forward fill other missing values
-    df = df.ffill()
-    
-    # 3. Remove outliers in Close (>3 standard deviations from rolling mean)
-    rolling_mean = df['Close'].rolling(window=20, min_periods=1).mean()
-    rolling_std = df['Close'].rolling(window=20, min_periods=1).std()
-    
-    # Identify outliers
-    lower_bound = rolling_mean - (3 * rolling_std)
-    upper_bound = rolling_mean + (3 * rolling_std)
-    
-    # Keep only data within bounds
-    df = df[(df['Close'] >= lower_bound) & (df['Close'] <= upper_bound)]
-    
-    # 4. Ensure minimum data length
-    if len(df) < 300:
-        print(f"Insufficient data after cleaning: {len(df)} days (need 300)")
+    df = df.sort_index().copy()
+    close = pd.to_numeric(df["Close"], errors="coerce")
+    valid = close.gt(0) & close.lt(float("inf"))
+    if not valid.iloc[-1]:
         return None
-    
-    cleaned_count = original_len - len(df)
-    print(f"✓ Data validated: {len(df)} days ({cleaned_count} outliers removed)")
-    
+    df["Close"] = close
+    df = df.loc[valid].ffill()
+    if len(df) < 300:
+        return None
+    rolling = df["Close"].rolling(window=20, min_periods=2)
+    flagged = (df["Close"] - rolling.mean()).abs() > 3 * rolling.std()
+    df.attrs["outlier_sessions"] = df.index[flagged].tolist()
     return df
 
 

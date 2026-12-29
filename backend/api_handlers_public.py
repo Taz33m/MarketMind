@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import yfinance as yf
 import pandas as pd
-import numpy as np
 from datetime import datetime
 import math
 import time
@@ -470,7 +469,6 @@ def ensemble_prediction_handler(
     live_ensemble_signal_components_fn,
     logger=logging.getLogger("marketmind_api"),
     pd_module=pd,
-    np_module=np,
 ):
     def producer():
         raw_payload, status_code = unwrap_handler_result(
@@ -483,7 +481,6 @@ def ensemble_prediction_handler(
                 jsonify_fn=lambda payload: payload,
                 logger=logger,
                 pd_module=pd_module,
-                np_module=np_module,
             )
         )
         if status_code == 404:

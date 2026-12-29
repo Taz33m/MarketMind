@@ -40,7 +40,7 @@ This document defines the exact data requirements for professional backtesting a
 - ✅ Volume data present (no zeros)
 - ✅ Chronological order
 - ✅ No duplicate dates
-- ✅ Remove outliers (>3 standard deviations)
+- ✅ Flag moves beyond three rolling standard deviations while retaining observed sessions
 - ✅ Handle market gaps (weekends, holidays)
 
 ---

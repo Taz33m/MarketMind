@@ -136,7 +136,12 @@ def _standardize_ohlcv(df: Optional[pd.DataFrame]) -> pd.DataFrame:
     standardized = standardized.sort_index()
     for column in standardized.columns:
         standardized[column] = pd.to_numeric(standardized[column], errors="coerce")
-    standardized["Close"] = standardized["Close"].ffill().bfill()
+    # The fallback providers also come through here. Never roll the forecast
+    # cutoff back, or invent the last close, when the newest bar is unusable.
+    valid = standardized["Close"].gt(0) & np.isfinite(standardized["Close"])
+    if not valid.iloc[-1]:
+        return standardized.iloc[0:0]
+    standardized = standardized.loc[valid].copy()
     standardized["Open"] = standardized["Open"].ffill().bfill().fillna(standardized["Close"])
     standardized["High"] = standardized["High"].ffill().bfill().fillna(standardized["Close"])
     standardized["Low"] = standardized["Low"].ffill().bfill().fillna(standardized["Close"])
@@ -472,9 +477,12 @@ def _predict_production_components(
     return ensemble, predictions, ml_result["future_dates"], weights
 
 
-def _confidence_from_model_breakdown(model_predictions: Dict[str, np.ndarray], recent_close: float) -> float:
+def confidence_from_model_breakdown(model_predictions: Dict[str, np.ndarray], recent_close: float) -> float:
+    """Heuristic agreement score based on relative next-session dispersion."""
     first_day = [float(preds[0]) for preds in model_predictions.values() if preds is not None and len(preds)]
-    if len(first_day) <= 1 or recent_close == 0:
+    if not math.isfinite(recent_close) or recent_close <= 0 or not all(map(math.isfinite, first_day)):
+        return 55.0
+    if len(first_day) <= 1:
         return 85.0
     mean_prediction = sum(first_day) / len(first_day)
     dispersion = sum(abs(pred - mean_prediction) for pred in first_day) / len(first_day)
@@ -679,7 +687,7 @@ def get_prediction_snapshot(ticker: str) -> Optional[Dict[str, Any]]:
     snapshot = {
         "recentClose": round(recent_close, 2),
         "recentPredicted": round(float(ensemble_preds[0]), 2),
-        "confidence": _confidence_from_model_breakdown(model_breakdown, recent_close),
+        "confidence": confidence_from_model_breakdown(model_breakdown, recent_close),
         "modelsUsed": list(model_breakdown.keys()),
         "predictions": [
             {"day": index + 1, "predictedClose": round(float(pred), 2), "date": future_dates[index].strftime("%Y-%m-%d")}
@@ -755,22 +763,11 @@ def _summarize_shap_explainability(
         return None
 
 
-def _build_evaluation_explainability(
-    ohlcv: pd.DataFrame,
-    ticker: str,
-    evaluation_ds: int,
-) -> Dict[str, Dict[str, Any]]:
-    long_df = _build_long_frame(ohlcv, ticker).reset_index(drop=True)
-    ml_result = _forecast_ml_models(ohlcv, model_names=ML_MODELS, horizon=PREDICTION_HORIZON, ticker=ticker)
-    feature_frame = ml_result["feature_frame"]
+def _build_evaluation_explainability(context: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     explanations: Dict[str, Dict[str, Any]] = {}
-    if feature_frame.empty:
-        return explanations
-
-    latest_index = max(0, min(len(feature_frame) - 1, int(evaluation_ds) - 2))
-    latest_features = feature_frame.iloc[[latest_index]].copy()
-
-    for model_name, model in ml_result["models"].items():
+    feature_frame = context["background"]
+    latest_features = context["latest"]
+    for model_name, model in context["models"].items():
         explainability = _summarize_shap_explainability(model_name, model, feature_frame, latest_features)
         if explainability:
             explanations[model_name] = explainability
@@ -797,6 +794,7 @@ def _prepare_cv_frames(
     test_days: int,
     retrain_frequency: int,
     max_train_rows: Optional[int],
+    explanation_context: Optional[Dict[str, Any]] = None,
 ) -> pd.DataFrame:
     long_df = _build_long_frame(ohlcv, ticker)
     if len(long_df) <= max(test_days + 30, 60):
@@ -819,8 +817,14 @@ def _prepare_cv_frames(
 
     ml_models = _build_ml_models()
     ml_fcst = _build_mlforecast(ml_models)
+    def capture_features(features):
+        # h=1 and one series. The final callback is the exact last scored row.
+        explanation_context["latest"] = features.copy()
+        return features
+
     ml_cv = ml_fcst.cross_validation(
         df=long_df.reset_index(drop=True),
+        before_predict_callback=capture_features if explanation_context is not None else None,
         n_windows=n_windows,
         h=1,
         step_size=1,
@@ -828,6 +832,19 @@ def _prepare_cv_frames(
         static_features=[],
         input_size=input_size,
     )
+    if explanation_context is not None:
+        # Recreate only the background from the last *refit*, which can be
+        # several sessions earlier than the last validation prediction.
+        refit = max(1, retrain_frequency)
+        last_fit = ((n_windows - 1) // refit) * refit
+        cutoff = int(ml_cv["cutoff"].iloc[last_fit])
+        train = long_df.iloc[:cutoff]
+        if input_size:
+            train = train.tail(input_size)
+        background, _ = ml_fcst.preprocess(
+            train.reset_index(drop=True), static_features=[], return_X_y=True,
+        )
+        explanation_context.update(models=ml_fcst.cv_models_[-1], background=background)
     return _merge_cv_frames(stats_cv, ml_cv)
 
 
@@ -860,8 +877,10 @@ def rolling_window_backtest(
     if ohlcv.empty or len(ohlcv) < 120:
         return None
 
+    explanation_context = {} if include_explanations else None
     merged_cv = _prepare_cv_frames(
         normalized_ticker,
+        explanation_context=explanation_context,
         ohlcv=ohlcv,
         test_days=test_days,
         retrain_frequency=retrain_frequency,
@@ -905,7 +924,7 @@ def rolling_window_backtest(
     }
 
     explainability = (
-        _build_evaluation_explainability(ohlcv, normalized_ticker, int(merged_cv["ds"].iloc[-1]))
+        _build_evaluation_explainability(explanation_context)
         if include_explanations
         else {}
     )

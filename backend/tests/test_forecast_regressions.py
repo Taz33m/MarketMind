@@ -84,3 +84,60 @@ class ForecastRegressionTests(unittest.TestCase):
         above_market = np.array([110., 109., 108.])
         self.assertEqual(p._evaluation_metrics(actual, above_market)["directional_accuracy"], 100)
         self.assertEqual(p.calculate_trading_returns(above_market, actual)["final_value"], 10200)
+
+    def test_mm15_preserve_large_move_and_withhold_unusable_last_bar(self):
+        import data_fetcher
+        data = bars(395)
+        data.iloc[-1, 3] = 500
+        with patch.object(data_fetcher, "get_stock_data_with_fallback", return_value=data):
+            frame = p.create_dataset("TEST")
+        self.assertEqual(frame.index[-1], data.index[-1])
+        self.assertEqual(frame.Close.iloc[-1], 500)
+        self.assertIn(data.index[-1], frame.attrs["outlier_sessions"])
+        self.assertGreater(p.get_future_prediction_dates(frame, 1)[0], data.index[-1])
+        for invalid in [0, np.nan, np.inf]:
+            data.iloc[-1, 3] = invalid
+            self.assertIsNone(data_fetcher.validate_and_clean_data(data))
+            self.assertEqual(p.get_future_prediction_dates(data, 1), [])
+
+    def test_mm16_preview_length_does_not_change_a_one_day_view(self):
+        import portfolio_optimization_service as optimization
+        for length in [1, 3, 7]:
+            snapshot = {"recentClose": 100, "recentPredicted": 100.1, "confidence": 85,
+                        "predictions": [{"predictedClose": 100.1}] * length}
+            with patch.object(p, "get_prediction_snapshot", return_value=snapshot):
+                views, *_ = optimization._build_prediction_views(["TEST"], use_predictions=True)
+            self.assertAlmostEqual(views["TEST"], 0.252)
+
+    def test_mm17_explanation_uses_exact_scored_model_row_and_refit_background(self):
+        data = bars()
+        with patch.object(p, "_load_canonical_ohlcv", return_value=data), \
+                patch.object(p, "_build_ml_models", side_effect=lambda: {"linear_regression": p.LinearRegression()}), \
+                patch.object(p, "_summarize_shap_explainability", wraps=p._summarize_shap_explainability) as explain:
+            result = p.rolling_window_backtest("TEST", test_days=10, retrain_frequency=5,
+                                               max_train_rows=90, fast_mode=False)
+        name, model, background, latest = explain.call_args.args
+        scored = result["models"][name]
+        self.assertIn("explainability", scored)
+        self.assertEqual(round(model.predict(latest)[0], 2), scored["predictions"][-1])
+        self.assertAlmostEqual(latest["lag1"].iloc[0], data.Close.iloc[-2])
+        # Last refit ends at session 145. Its last training row uses close 144.
+        self.assertAlmostEqual(background["lag1"].iloc[-1], data.Close.iloc[143])
+        self.assertEqual(len(background), 90 - 20)
+
+    def test_mm18_live_confidence_is_bounded_and_scale_invariant(self):
+        from api_handlers_market_data import predict_ensemble_handler
+        from unittest.mock import Mock
+        scores = []
+        for scale in (1, 100):
+            breakdown = {"linear_regression": np.full(7, 100 * scale), "random_forest": np.full(7, 200 * scale)}
+            parts = {"df": bars(), "ensemble_preds": np.full(7, 110 * scale),
+                     "individual_preds": breakdown, "recent_close": 150 * scale}
+            res = predict_ensemble_handler(
+                "TEST", request_obj=None, yf_module=Mock(), jsonify_fn=lambda data: data,
+                live_ensemble_signal_components_fn=lambda _: parts, future_prediction_dates_fn=lambda df, h: [],
+            )
+            scores.append(res["confidence"])
+            self.assertEqual(scores[-1], p.confidence_from_model_breakdown(breakdown, 150 * scale))
+        self.assertTrue(0 <= scores[0] <= 100)
+        self.assertEqual(scores[0], scores[1])
