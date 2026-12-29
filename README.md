@@ -16,7 +16,7 @@ Based on [MarketMind](https://github.com/barbarakotlan/MarketMind). See [LICENSE
 
 ## Connect your agent
 
-[Try the tools](https://taz33m.github.io/MarketMind/#agent) to explore the offline exercises, compare symbols or copy a prompt with the current results. The browser never launches a local server. The downloadable kit provides the CLI, stdio MCP server and skill.
+[Try the tools](https://taz33m.github.io/MarketMind/#agent) to explore the offline exercises, compare symbols or copy a question with the current results and open ChatGPT, Claude or Gemini. Visitors paste and send the question themselves. Connect tools offers a setup request for Codex or Claude Code and a manual setup path for local assistants. The browser never launches a local server. The downloadable kit provides the CLI, stdio MCP server and skill.
 
 The browser module uses the [agent-v0.1.0 demo source](https://github.com/barbarakotlan/MarketMind/blob/agent-v0.1.0/packages/agent/src/demo.mjs). From this directory, with the main repository checked out alongside it and agent dev dependencies installed, regenerate it with
 

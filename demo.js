@@ -370,7 +370,7 @@ function brief() {
     `The paper portfolio holds ${s.shares} shares of ${s.symbol} at an average cost of ${money(s.cost)}. They account for ${((100 * s.shares * s.price) / total).toFixed(1)}% of portfolio value. A 1% price move changes its value by ${money(s.shares * s.price * 0.01)}.`,
   ];
   return `<section class="brief"><div class="row"><h2>${icon("sparkles")}MarketMind AI</h2><span class="sample">Sample response</span></div>
-    <div class="pills">${["Outlook", "Key risks", "Portfolio impact"].map((q, i) => `<button data-question="${i}" aria-pressed="${question === i}">${q}</button>`).join("")}</div><p><strong>${s.symbol}</strong> · ${answers[question]}</p></section>`;
+    <div class="pills">${["Outlook", "Key risks", "Portfolio impact"].map((q, i) => `<button data-question="${i}" aria-pressed="${question === i}">${q}</button>`).join("")}</div><p><strong>${s.symbol}</strong> · ${answers[question]}</p><a class="link" href="#agent" id="ask-agent">Ask your assistant about ${s.symbol} ${icon("arrow-right")}</a></section>`;
 }
 function forecastSummary() {
   const s = selected,
@@ -472,6 +472,10 @@ function openDialog(searching) {
 }
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-stock],[data-model],button");
+  if (e.target.closest("#ask-agent")) {
+    lab.mode = "chat";
+    lab.action = "forecast";
+  }
   if (!el) return;
   const data = el.closest("[data-stock],[data-model]")?.dataset || el.dataset;
   if (data.stock) return choose(data.stock);

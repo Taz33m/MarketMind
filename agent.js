@@ -1,19 +1,15 @@
 // Browser preview using the released agent's offline calculations. No assistant
 // requests, credentials or local MCP connections are made from this page.
 const lab = {
+  mode: "chat",
+  assistant: "ChatGPT",
+  host: "Codex",
   action: "learn",
   topic: "ensemble",
   peer: "AMD",
 };
 const kitURL =
   "https://github.com/barbarakotlan/MarketMind/releases/download/agent-v0.1.0/MarketMind-Agent-v0.1.0.zip";
-const agentActions = {
-  learn: "Learn",
-  quote: "Quote",
-  forecast: "Forecast",
-  compare: "Compare",
-  evaluate: "Backtest",
-};
 const lessons = {
   ensemble: "Ensemble weights",
   returns: "Price returns",
@@ -29,7 +25,7 @@ function agentOptions(labels, active) {
     .join("");
 }
 
-function labResult(stock) {
+function labResult(stock, action = lab.action, peer = lab.peer) {
   const api = MarketMindDemo;
   const symbol = stock.symbol;
   const table = (head, rows) =>
@@ -43,7 +39,7 @@ function labResult(stock) {
         money(c.target),
       ]),
     );
-  if (lab.action === "learn") {
+  if (action === "learn") {
     const lesson = api.lesson(lab.topic, stock);
     return {
       title: lessons[lab.topic],
@@ -54,7 +50,7 @@ function labResult(stock) {
       prompt: `Teach me ${lessons[lab.topic].toLowerCase()} using ${symbol}. ${lesson.example} ${lesson.components ? "XGBoost has a 30% weight. " : ""}Ask me this and wait for my attempt. ${lesson.question}`,
     };
   }
-  if (lab.action === "quote") {
+  if (action === "quote") {
     const q = api.quote(stock);
     return {
       title: q.company,
@@ -62,7 +58,7 @@ function labResult(stock) {
       prompt: `${symbol} closed at ${money(q.price)}, a daily change of ${pct(q.changePct)}. Show me how to derive the previous close, then let me try it.`,
     };
   }
-  if (lab.action === "evaluate") {
+  if (action === "evaluate") {
     const e = api.evaluate(stock);
     return {
       title: "Which forecast was closer?",
@@ -83,7 +79,7 @@ function labResult(stock) {
   }
   const forecasts = [
     stock,
-    ...(lab.action === "compare" ? [api.sample(lab.peer)] : []),
+    ...(action === "compare" ? [api.sample(peer)] : []),
   ].map((s) => {
     const f = api.forecast(s),
       target = f.predictions.at(-1).predictedClose;
@@ -111,89 +107,175 @@ function labResult(stock) {
   };
 }
 
-function renderAgent(focusId) {
-  const symbols = MarketMindDemo.symbols;
-  const current = selected.symbol;
-  const peers = symbols.filter((s) => s !== current);
-  if (!peers.includes(lab.peer)) lab.peer = peers[0];
+const assistants = {
+  ChatGPT: "https://chatgpt.com/",
+  Claude: "https://claude.ai/new",
+  Gemini: "https://gemini.google.com/app",
+  Other: null,
+};
+const agentGuide =
+  "https://github.com/barbarakotlan/MarketMind/blob/agent-v0.1.0/packages/agent/README.md";
+
+function setupPanel() {
+  const host = lab.host;
+  const cli =
+    host === "Codex"
+      ? "codex mcp add marketmind"
+      : "claude mcp add --scope user --transport stdio marketmind";
+  const manual = host === "Other";
+  const command = manual
+    ? "node dist/marketmind.cjs setup"
+    : cli + ' -- node "$PWD/dist/marketmind.cjs" mcp';
+  const request = `Help me connect the read-only MarketMind demo to ${host} on this computer. Check for Node.js 20+ and the ${host} CLI. Explain any missing prerequisites. Download ${kitURL} and verify SHA-256 5e2e95ec9f86065dad70e8edc8ec60d9db451b797b0df113225adc0300e854b8 before extracting to a permanent user folder. Stop on a mismatch. Ask before modifying settings and preserve existing servers. Register the local MCP server with ${cli} -- node "<absolute path to dist/marketmind.cjs>" mcp. Use offline mode without keys. Verify registration and tell me how to restart and try marketmind_quote for NVDA.`;
+  return `
+    <h2>${icon("layers")}Use MarketMind inside your agent</h2>
+    <p>Set up five read-only tools for future chats on your computer. They use simulated data and need no API key.</p>
+    <div class="lab-actions">${["Codex", "Claude Code", "Other"].map((name) => `<button data-host="${name}" aria-pressed="${host === name}">${name}</button>`).join("")}</div>
+    ${
+      manual
+        ? ""
+        : `<p>Paste the setup request into ${host} on your computer. It asks your agent to check the download and confirm before changing settings.</p>
+      <button id="setup-copy" class="agent-cta">Copy setup request for ${host}</button>
+      <details><summary>Review the setup request</summary><textarea readonly aria-label="Setup request">${request}</textarea></details>`
+    }
+    <details class="manual" ${manual ? "open" : ""}><summary>Set up manually</summary>
+      <ol><li><a href="${kitURL}">Download the agent kit ${icon("arrow-up-right")}</a>Extract the ZIP to a permanent folder. Use Node.js 20+.</li>
+      <li>Open a terminal in that folder${manual ? "" : " with the " + host + " CLI installed (macOS, Linux or PowerShell)"}.
+      <code>${command}</code><button id="command-copy" class="link">Copy command</button></li>
+      <li>${manual ? "Add the printed server configuration to an assistant that supports local MCP over stdio. " : ""}Restart your assistant and ask it to use MarketMind to look up NVDA. The demo price is $187.62.</li></ol>
+      <a href="${agentGuide}" class="link" target="_blank" rel="noopener">Full setup guide ${icon("arrow-up-right")}</a>
+    </details>
+    <div role="status" id="copied"></div>`;
+}
+
+function chatPanel(current, peers, result) {
   const tickers = (list) => Object.fromEntries(list.map((s) => [s, s]));
-  const result = labResult(MarketMindDemo.sample(current));
-  const command = [
-    lab.action,
-    lab.action === "learn" && lab.topic,
-    current,
-    lab.action === "compare" && lab.peer,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  workspace.innerHTML = `
-  <section class="lab">
-    <h2>${icon("sparkles")} Try the agent tools</h2>
-    <p>Run an example here using the offline kit’s data. No assistant is connected.</p>
-    <div class="lab-actions">${Object.entries(agentActions)
-      .map(
-        ([key, name]) =>
-          `<button id="action-${key}" data-action="${key}" aria-pressed="${lab.action === key}">${name}</button>`,
-      )
-      .join("")}</div>
+  const questions = {
+    ensemble: "How are forecasts combined?",
+    returns: "How do price returns work?",
+    backtest: "What makes a backtest fair?",
+    quote: "What was the previous close?",
+    forecast: "How did we get this forecast?",
+    compare: "How do two stocks compare?",
+    evaluate: "Which strategy was closer?",
+  };
+  const question = lab.action === "learn" ? lab.topic : lab.action;
+  return `
+    <h2>${icon("sparkles")}What would you like to ask?</h2>
     <div class="lab-inputs">
-      <label>Stock<select id="lab-stock">${agentOptions(tickers(symbols), current)}</select></label>
-      ${lab.action === "learn" ? `<label>Lesson<select id="lab-topic">${agentOptions(lessons, lab.topic)}</select></label>` : ""}
+      <label>Question<select id="lab-question">${agentOptions(questions, question)}</select></label>
+      <label>Stock<select id="lab-stock">${agentOptions(tickers(MarketMindDemo.symbols), current)}</select></label>
       ${lab.action === "compare" ? `<label>Compare with<select id="lab-peer">${agentOptions(tickers(peers), lab.peer)}</select></label>` : ""}
     </div>
-    <div class="lab-output" aria-live="polite">
-      <h3>${result.title}</h3>${result.html}
-      <code>node dist/marketmind.cjs ${command}</code>
-    </div>
-  </section>
-  <div class="agent-side">
-    <section>
-      <h2>${icon("brain-circuit")} Ask your assistant</h2>
-      <p>Paste this example into any chat to keep exploring.</p>
-      <textarea aria-label="Prompt for your assistant" readonly>MarketMind simulated example · Oct 31, 2025. ${result.prompt}</textarea>
-      <button class="agent-cta" id="copy-prompt">Copy prompt ${icon("arrow-right")}</button>
-      <span role="status" id="copied"></span>
+    <div class="destination">Choose your assistant</div>
+    <div class="lab-actions">${Object.keys(assistants)
+      .map(
+        (name) =>
+          `<button data-assistant="${name}" aria-pressed="${name === lab.assistant}">${name}</button>`,
+      )
+      .join("")}</div>
+    <button id="copy-prompt" class="agent-cta">${assistants[lab.assistant] ? "Copy & open " + lab.assistant + " " + icon("arrow-up-right") : "Copy question and data"}</button>
+    <div role="status" id="copied"></div>
+    <p>Paste the copied question and sample data into your chat, then press Send. No account is linked.</p>
+    <details><summary>Preview what you’ll copy</summary>
+      <textarea aria-label="Question and data" readonly>MarketMind simulated example · Oct 31, 2025. ${result.prompt}</textarea>
+    </details>`;
+}
+
+function renderAgent(focusId) {
+  const current = selected.symbol;
+  const peers = MarketMindDemo.symbols.filter((s) => s !== current);
+  if (!peers.includes(lab.peer)) lab.peer = peers[0];
+  const result = labResult(MarketMindDemo.sample(current));
+  const chat = lab.mode === "chat";
+  workspace.innerHTML = `
+    <section class="lab agent-side">
+      <div class="agent-modes">${["chat", "tools"].map((mode) => `<button data-mode="${mode}" aria-pressed="${mode === lab.mode}">${mode === "chat" ? "Ask in chat" : "Connect tools"}</button>`).join("")}</div>
+      ${chat ? chatPanel(current, peers, result) : setupPanel()}
     </section>
-    <section>
-      <h2>${icon("layers")} Connect with MCP</h2>
-      <p>Use the tools directly in a local assistant that supports MCP over stdio.</p>
-      <ol><li>Download and extract the kit. Use Node.js 20+.</li>
-        <li>In the extracted folder, run <code>node dist/marketmind.cjs setup</code></li>
-        <li>Add the printed server configuration to your assistant and restart the connection.</li></ol>
-      <a href="${kitURL}" class="agent-cta">Download agent kit ${icon("arrow-up-right")}</a>
-      <a href="https://github.com/barbarakotlan/MarketMind/blob/agent-v0.1.0/packages/agent/README.md" class="link" target="_blank" rel="noopener">Setup &amp; skill guide ${icon("arrow-up-right")}</a>
-    </section>
-  </div>`;
-  workspace.querySelectorAll("[data-action]").forEach(
-    (button) =>
-      (button.onclick = () => {
-        lab.action = button.dataset.action;
-        renderAgent(button.id);
-      }),
-  );
+    <section class="lab lab-output">
+      ${
+        chat
+          ? `<h2>${logo(selected)}${selected.name} · ${current}</h2><h3>${result.title}</h3>${result.html}`
+          : `<h2>${icon("brain-circuit")}Try it after connecting</h2>
+       <p>Start a fresh chat with your agent and ask</p>
+       <div class="math">Use MarketMind to compare NVDA and AMD. Show me how you calculated each projected return.</div>
+       ${labResult(MarketMindDemo.sample("NVDA"), "compare", "AMD").html}
+       <p>These are sample results. You can also ask for a quote, explore a forecast, take a lesson or backtest two simple strategies.</p>
+       <button class="link" id="try-example">Try this example here ${icon("arrow-right")}</button>`
+      }
+    </section>`;
+  for (const key of ["mode", "assistant", "host"]) {
+    workspace.querySelectorAll("[data-" + key + "]").forEach(
+      (button) =>
+        (button.onclick = () => {
+          lab[key] = button.dataset[key];
+          renderAgent("[data-" + key + "][aria-pressed=true]");
+        }),
+    );
+  }
   workspace.querySelectorAll(".lab select").forEach(
     (select) =>
       (select.onchange = () => {
+        const val = select.value;
         if (select.id === "lab-stock")
-          selected = stocks.find((s) => s.symbol === select.value);
-        else if (select.id === "lab-topic") lab.topic = select.value;
-        else lab.peer = select.value;
-        renderAgent(select.id);
+          selected = stocks.find((s) => s.symbol === val);
+        else if (select.id === "lab-peer") lab.peer = val;
+        else if (Object.hasOwn(lessons, val)) {
+          lab.action = "learn";
+          lab.topic = val;
+        } else lab.action = val;
+        renderAgent("#" + select.id);
       }),
   );
-  const preview = $(".agent-side textarea");
-  preview.style.height = preview.scrollHeight + 3 + "px";
-  $("#copy-prompt").onclick = async () => {
-    const prompt = $(".agent-side textarea"),
-      status = $("#copied");
-    try {
-      await navigator.clipboard.writeText(prompt.value);
-      status.textContent = "Prompt copied.";
-    } catch {
-      prompt.select();
-      status.textContent =
-        "Use your device’s Copy action on the selected prompt.";
+  if (chat)
+    $("#copy-prompt").onclick = () =>
+      copyAgentText($(".lab textarea"), assistants[lab.assistant]);
+  else {
+    if ($("#setup-copy"))
+      $("#setup-copy").onclick = () => copyAgentText($(".lab textarea"));
+    $("#command-copy").onclick = () => copyAgentText($(".manual code"));
+    $("#try-example").onclick = () => {
+      Object.assign(lab, { action: "compare", mode: "chat", peer: "AMD" });
+      choose("NVDA");
+    };
+  }
+  if (focusId) $(focusId)?.focus({ preventScroll: true });
+}
+
+async function copyAgentText(field, url) {
+  const status = $("#copied");
+  const text = field.value ?? field.textContent;
+  const name = lab.assistant;
+  let copied = false;
+  status.replaceChildren();
+  try {
+    await navigator.clipboard.writeText(text);
+    copied = true;
+    status.textContent = url
+      ? "Copied. Paste in the new chat and press Send."
+      : "Copied to clipboard.";
+  } catch {
+    field.closest("details").open = true;
+    if (field.select) field.select();
+    else {
+      const range = document.createRange();
+      range.selectNodeContents(field);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
     }
-  };
-  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+    status.textContent =
+      "Select Copy on your device, then paste into the destination.";
+  }
+  if (url) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.className = "link";
+    link.textContent = "Open " + name + " ↗";
+    status.append(link);
+    if (copied && status.isConnected) link.click();
+  }
 }

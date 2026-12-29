@@ -944,7 +944,7 @@ input {
   }
 }
 .lab,
-.agent-side section {
+.agent-side {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -958,9 +958,7 @@ input {
 }
 .agent-side {
   min-width: 0;
-  display: grid;
   gap: 18px;
-  align-content: start;
 }
 .agent-side p,
 .lab p,
@@ -1002,8 +1000,7 @@ input {
 .lab-output {
   display: grid;
   gap: 14px;
-  border-top: 1px solid var(--border);
-  padding-top: 20px;
+  align-content: start;
 }
 .lab-output h3 {
   font-size: 21px;
@@ -1123,5 +1120,128 @@ input {
   }
   .measurements {
     font-size: 12px;
+  }
+}
+#workspace:has(.agent-side) {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+}
+.agent-modes {
+  display: flex;
+  border-radius: 12px;
+  padding: 4px;
+  background: var(--soft);
+}
+.agent-modes button {
+  flex: 1;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 11px 2px;
+  color: var(--muted);
+}
+.agent-modes [aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--panel);
+  border-radius: 9px;
+  box-shadow: 0 1px 4px #0002;
+}
+.lab-inputs label:first-child {
+  flex: 0 0 100%;
+}
+.lab-inputs select {
+  max-width: none;
+  min-height: 44px;
+  font-size: 14px;
+  padding: 10px;
+}
+.lab-actions button {
+  flex: 1;
+  justify-content: center;
+  min-height: 42px;
+  white-space: nowrap;
+}
+.lab-actions [aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.destination {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: -10px;
+}
+.agent-side details {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.agent-side summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 550;
+}
+.agent-side textarea,
+.agent-side ol,
+.agent-side details .link {
+  margin-top: 12px;
+}
+.agent-side .manual a {
+  color: var(--accent);
+}
+.agent-side .manual button {
+  margin-top: 8px;
+}
+.agent-side .manual code {
+  user-select: all;
+}
+.agent-side .manual ol {
+  padding-left: 22px;
+}
+.agent-side .manual li {
+  overflow-wrap: anywhere;
+}
+.agent-side .manual .link,
+#copied .link {
+  justify-content: flex-start;
+}
+#copied .link {
+  margin-top: 6px;
+}
+.lab-output h2 {
+  color: var(--muted);
+  font-size: 15px;
+}
+.lab-output p {
+  color: var(--fg);
+}
+.lab-output .exercise {
+  margin-top: 5px;
+}
+@media (max-width: 850px) {
+  #workspace:has(.agent-side) {
+    grid-template-columns: 100%;
+  }
+  .agent-side {
+    gap: 14px;
+  }
+}
+@media (max-width: 560px) {
+  .lab-inputs select {
+    font-size: 16px;
+  }
+  .lab-inputs label {
+    min-width: 0;
+  }
+  .agent-side .lab-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .lab-actions button {
+    font-size: 13px;
+  }
+  .agent-side h2 {
+    font-size: 16px;
+  }
+}
+@media (max-width: 360px) {
+  .lab-inputs select {
+    font-size: 14px;
   }
 }
