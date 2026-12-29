@@ -4,8 +4,7 @@ prediction_service.py is the single source of truth for the base ML stack
 (ARIMA / linear / random-forest / xgboost / gradient-boosting / lightgbm /
 catboost and the base ensemble). This module adds the deep-learning models on
 top of it: the LSTM and Transformer networks (with their feature preparation)
-and ``ensemble_predict``, an extended ensemble that averages the base ensemble
-together with the LSTM and Transformer predictions.
+and delegates the production ensemble to the validated forecasting stack.
 """
 import warnings
 warnings.filterwarnings('ignore')
@@ -151,38 +150,8 @@ def prepare_ml_data(df, lookback=14):
     return X, y, df_features
 
 def ensemble_predict(df, days_ahead=7, lookback=14, seq_len=30):
-    """
-    Extended ensemble that includes LSTM and Transformer
-    alongside prediction_service's ensemble
-    """
-    # Get prediction_service ensemble (arima, lr, rf, xgb)
-    base_ensemble, base_breakdown = prediction_service.ensemble_predict(df, days_ahead=days_ahead)
-
-    # Train and run LSTM
-    lstm_model, scaler_X, scaler_y, device = lstm_train(
-        df, lookback=lookback, seq_len=seq_len, days_ahead=days_ahead
-    )
-    lstm_pred = lstm_predict(df, lstm_model, scaler_X, scaler_y, device,
-                             lookback=lookback, seq_len=seq_len)
-
-    # Train and run Transformer
-    tf_model, scaler_X, scaler_y, device = transformer_train(
-        df, lookback=lookback, seq_len=seq_len, days_ahead=days_ahead
-    )
-    tf_pred = transformer_predict(df, tf_model, scaler_X, scaler_y, device,
-                                  lookback=lookback, seq_len=seq_len)
-
-    # Merge all predictions
-    all_predictions = dict(base_breakdown)
-    if lstm_pred is not None:
-        all_predictions['lstm'] = lstm_pred
-    if tf_pred is not None:
-        all_predictions['transformer'] = tf_pred
-
-    # Recompute ensemble average across everything
-    full_ensemble = np.mean(list(all_predictions.values()), axis=0)
-
-    return full_ensemble, all_predictions
+    """Keep legacy arguments while using the same weights as the prediction service."""
+    return prediction_service.ensemble_predict(df, days_ahead=days_ahead)
 
 
 # LSTM Helper
@@ -414,7 +383,7 @@ if __name__ == "__main__":
         for date, price in zip(future_dates, tf_pred):
             print(f"  {date.strftime('%Y-%m-%d')} → ${price:.2f}")
 
-    # Full ensemble including LSTM + Transformer
+    # Validation-weighted ensemble
     print("\nFull Ensemble:")
     full_ens, breakdown = ensemble_predict(df, days_ahead, lookback, seq_len)
     if full_ens is not None:

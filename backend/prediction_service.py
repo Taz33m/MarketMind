@@ -58,7 +58,7 @@ except Exception:
     CATBOOST_AVAILABLE = False
 
 
-FEATURE_SPEC_VERSION = "prediction-stack-v2"
+FEATURE_SPEC_VERSION = "prediction-stack-v3"
 PREDICTION_HORIZON = 7
 PREDICTION_PREVIEW_HORIZON = 3
 SEASON_LENGTH = 5
@@ -75,20 +75,9 @@ PERIOD_SESSION_COUNTS = {
     "2y": 504,
 }
 
-PRODUCTION_ENSEMBLE_MODELS = (
-    "auto_arima",
-    "linear_regression",
-    "random_forest",
-    "xgboost",
-    "gradient_boosting",
-    "lightgbm",
-    "catboost",
-    "lstm",
-    "transformer"
-)
-
 BENCHMARK_MODELS = ("naive", "seasonal_naive_5", "auto_arima")
-ML_MODELS = ("linear_regression", "random_forest", "xgboost", "gradient_boosting", "lightgbm", "catboost", "lstm", "transformer")
+ML_MODELS = ("linear_regression", "random_forest", "xgboost", "gradient_boosting", "lightgbm", "catboost")
+PRODUCTION_ENSEMBLE_MODELS = ("auto_arima", *ML_MODELS)
 
 _CACHE: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
 
@@ -151,7 +140,7 @@ def _standardize_ohlcv(df: Optional[pd.DataFrame]) -> pd.DataFrame:
     standardized["Open"] = standardized["Open"].ffill().bfill().fillna(standardized["Close"])
     standardized["High"] = standardized["High"].ffill().bfill().fillna(standardized["Close"])
     standardized["Low"] = standardized["Low"].ffill().bfill().fillna(standardized["Close"])
-    standardized["Volume"] = standardized["Volume"].ffill().bfill().fillna(1.0)
+    standardized["Volume"] = standardized["Volume"].ffill().fillna(1.0)
     standardized = standardized.dropna(subset=["Close"])
     return standardized
 
@@ -191,29 +180,37 @@ def _coerce_ohlcv_from_input(df: pd.DataFrame) -> pd.DataFrame:
     return standardized
 
 
+def _volume_ratios(ohlcv: pd.DataFrame) -> pd.DataFrame:
+    volume = pd.to_numeric(ohlcv["Volume"], errors="coerce").replace(0, np.nan)
+    ratios = pd.DataFrame({
+        f"volume_ratio_{window}": volume / volume.rolling(window, min_periods=1).mean()
+        for window in (5, 20)
+    })
+    return ratios.replace([np.inf, -np.inf], np.nan).fillna(1.0)
+
+
 def _build_long_frame(ohlcv: pd.DataFrame, ticker: str) -> pd.DataFrame:
     dates = pd.to_datetime(ohlcv.index).tz_localize(None)
-    volume = pd.to_numeric(ohlcv["Volume"], errors="coerce").replace(0, np.nan)
-    frame = pd.DataFrame(
+    # Each row predicts its session's close before that session's volume is known.
+    ratios = _volume_ratios(ohlcv).shift(1, fill_value=1.0)
+    return pd.DataFrame(
         {
             "unique_id": _normalize_ticker(ticker),
             "ds": np.arange(1, len(ohlcv) + 1, dtype=int),
-            "y": pd.to_numeric(ohlcv["Close"], errors="coerce").astype(float),
-            "volume_ratio_5": (
-                volume / volume.rolling(window=5, min_periods=1).mean()
-            ).replace([np.inf, -np.inf], 1.0),
-            "volume_ratio_20": (
-                volume / volume.rolling(window=20, min_periods=1).mean()
-            ).replace([np.inf, -np.inf], 1.0),
+            "y": pd.to_numeric(ohlcv["Close"], errors="coerce").to_numpy(dtype=float),
+            "volume_ratio_5": ratios["volume_ratio_5"].to_numpy(),
+            "volume_ratio_20": ratios["volume_ratio_20"].to_numpy(),
             "session_weekday": dates.weekday.astype(int),
             "session_month": dates.month.astype(int),
             "session_quarter": dates.quarter.astype(int),
         },
         index=dates,
     )
-    frame["volume_ratio_5"] = frame["volume_ratio_5"].fillna(1.0)
-    frame["volume_ratio_20"] = frame["volume_ratio_20"].fillna(1.0)
-    return frame
+
+
+def _history_key(ohlcv: pd.DataFrame) -> bytes:
+    # Equal-length windows may have different cutoffs or revised observations.
+    return pd.util.hash_pandas_object(ohlcv[["Close", "Volume"]], index=True).to_numpy().tobytes()
 
 
 def _future_session_dates(last_date: pd.Timestamp, horizon: int) -> List[pd.Timestamp]:
@@ -224,8 +221,11 @@ def _future_session_dates(last_date: pd.Timestamp, horizon: int) -> List[pd.Time
     )
 
 
-def _build_future_exogenous(long_df: pd.DataFrame, future_dates: List[pd.Timestamp]) -> pd.DataFrame:
-    last_row = long_df.iloc[-1]
+def _build_future_exogenous(
+    long_df: pd.DataFrame, future_dates: List[pd.Timestamp], ohlcv: pd.DataFrame,
+) -> pd.DataFrame:
+    # Carry the last completed session's observed ratios through the forecast.
+    last_row = _volume_ratios(ohlcv).iloc[-1]
     ds_start = int(long_df["ds"].iloc[-1]) + 1
     rows = []
     for offset, session_date in enumerate(future_dates):
@@ -333,14 +333,14 @@ def _forecast_ml_models(
     ticker: str = "AAPL",
 ) -> Dict[str, Any]:
     requested = tuple(name for name in (model_names or ML_MODELS) if name in _build_ml_models())
-    cache_key = ("ml_forecast", _normalize_ticker(ticker), tuple(sorted(requested)), len(ohlcv), horizon)
+    cache_key = ("ml_forecast", _normalize_ticker(ticker), tuple(sorted(requested)), _history_key(ohlcv), horizon)
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
 
     long_df = _build_long_frame(ohlcv, ticker)
     future_dates = _future_session_dates(ohlcv.index[-1], horizon)
-    future_x = _build_future_exogenous(long_df, future_dates)
+    future_x = _build_future_exogenous(long_df, future_dates, ohlcv)
     models = {name: estimator for name, estimator in _build_ml_models().items() if name in requested}
     fcst = _build_mlforecast(models)
     fcst.fit(long_df.reset_index(drop=True), static_features=[])
@@ -366,7 +366,7 @@ def _forecast_statistical_models(
     horizon: int = PREDICTION_HORIZON,
     ticker: str = "AAPL",
 ) -> Dict[str, Any]:
-    cache_key = ("stats_forecast", _normalize_ticker(ticker), len(ohlcv), horizon)
+    cache_key = ("stats_forecast", _normalize_ticker(ticker), _history_key(ohlcv), horizon)
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
@@ -403,7 +403,7 @@ def _default_live_weight_windows(series_length: int) -> int:
 
 
 def _ensemble_weights_from_recent_cv(ohlcv: pd.DataFrame, ticker: str) -> Dict[str, float]:
-    cache_key = ("ensemble_weights", _normalize_ticker(ticker), len(ohlcv))
+    cache_key = ("ensemble_weights", _normalize_ticker(ticker), _history_key(ohlcv))
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
@@ -436,7 +436,7 @@ def _ensemble_weights_from_recent_cv(ohlcv: pd.DataFrame, ticker: str) -> Dict[s
         )
 
         errors: Dict[str, float] = {}
-        for model_name in ("linear_regression", "random_forest", "xgboost", "lightgbm", "catboost"):
+        for model_name in ML_MODELS:
             if model_name in ml_cv.columns:
                 errors[model_name] = float(mean_absolute_error(ml_cv["y"], ml_cv[model_name]))
         if "auto_arima" in sf_cv.columns:
@@ -450,7 +450,7 @@ def _ensemble_weights_from_recent_cv(ohlcv: pd.DataFrame, ticker: str) -> Dict[s
         total = sum(inverse.values())
         weights = {name: value / total for name, value in inverse.items()}
     except Exception:
-        available = [name for name in PRODUCTION_ENSEMBLE_MODELS if name != "xgboost" or XGBOOST_AVAILABLE]
+        available = ["auto_arima", *_build_ml_models()]
         weights = {name: 1.0 / len(available) for name in available}
 
     return _cache_set(cache_key, weights)
@@ -880,7 +880,9 @@ def rolling_window_backtest(
         for model_name in BENCHMARK_MODELS + ML_MODELS
         if model_name in merged_cv.columns
     }
-    ensemble_weights = _ensemble_weights_from_recent_cv(ohlcv, normalized_ticker)
+    # Freeze calibration before scoring. ds and cutoff are one-based session numbers.
+    first_cutoff = int(merged_cv["cutoff"].iloc[0])
+    ensemble_weights = _ensemble_weights_from_recent_cv(ohlcv.iloc[:first_cutoff], normalized_ticker)
     model_predictions["ensemble"] = _compute_weighted_ensemble(model_predictions, ensemble_weights)
 
     results = {

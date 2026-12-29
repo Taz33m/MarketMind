@@ -192,6 +192,13 @@ The live production ensemble is a weighted average of:
 - `linear_regression`
 - `random_forest`
 - `xgboost`
+- `gradient_boosting`
+- `lightgbm`
+- `catboost`
+
+The ensemble uses available validated components. LSTM and Transformer have independent forecast routes.
+Volume ratios use the preceding session. Future sessions carry the latest observed ratios forward.
+Backtests freeze weights at the first cutoff, before the scored period.
 
 Weights are derived from recent rolling validation error using inverse-error normalization, with equal-weight fallback when validation is unavailable.
 

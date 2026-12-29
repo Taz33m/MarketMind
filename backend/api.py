@@ -36,7 +36,7 @@ except ImportError:
 # --- Imports ---
 from news_fetcher import get_general_news
 # Base ML predictors come from prediction_service (single source of truth);
-# the deep-learning models (LSTM/Transformer) and the extended ensemble live in
+# the deep-learning models (LSTM/Transformer) and ensemble wrapper live in
 # models.py, layered on top of prediction_service.
 from prediction_service import (
     create_dataset,
