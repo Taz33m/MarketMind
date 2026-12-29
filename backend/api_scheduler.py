@@ -12,7 +12,7 @@ def check_alerts_for_user(
     user_id,
     *,
     load_notifications_fn,
-    save_notifications_fn,
+    update_notifications_fn,
     yf_module=yf,
     logger=logging.getLogger("marketmind_api"),
     uuid_module=uuid,
@@ -22,7 +22,9 @@ def check_alerts_for_user(
     if not notifications_data["active"]:
         return
 
-    active_alerts_copy = notifications_data["active"].copy()
+    active_alerts_copy = [a for a in notifications_data["active"] if a.get("active", True)]
+    if not active_alerts_copy:
+        return
     tickers_to_check = list(set([alert["ticker"] for alert in active_alerts_copy]))
 
     try:
@@ -32,7 +34,7 @@ def check_alerts_for_user(
             return
 
         current_prices = data["Close"].iloc[-1]
-        triggered_ids = []
+        matches = {}
 
         for alert in active_alerts_copy:
             try:
@@ -52,8 +54,7 @@ def check_alerts_for_user(
                                         "seen": False,
                                         "timestamp": datetime_cls.now().isoformat(),
                                     }
-                                    notifications_data["triggered"].append(triggered_alert)
-                                    triggered_ids.append(alert["id"])
+                                    matches[alert["id"]] = triggered_alert
                     except Exception as news_err:
                         logger.error("News check error: %s", news_err)
                     continue
@@ -91,17 +92,26 @@ def check_alerts_for_user(
                         "seen": False,
                         "timestamp": datetime_cls.now().isoformat(),
                     }
-                    notifications_data["triggered"].append(triggered_alert)
-                    triggered_ids.append(alert["id"])
+                    matches[alert["id"]] = triggered_alert
             except Exception as exc:
                 logger.error("Error checking alert for %s: %s", alert["ticker"], exc)
 
-        if triggered_ids:
-            notifications_data["active"] = [
-                alert for alert in notifications_data["active"] if alert["id"] not in triggered_ids
-            ]
-            save_notifications_fn(notifications_data, user_id)
-            logger.info("Triggered and moved %s alerts.", len(triggered_ids))
+        if matches:
+            def apply_matches(current):
+                keep = []
+                moved = 0
+                for rule in current["active"]:
+                    rule_id = rule["id"]
+                    if rule_id not in matches or not rule.get("active", True):
+                        keep.append(rule)
+                        continue
+                    current["triggered"].append({**matches[rule_id], "alert_rule_id": rule_id})
+                    moved += 1
+                current["active"] = keep
+                return moved
+
+            moved = update_notifications_fn(user_id, apply_matches)
+            logger.info("Triggered and moved %s alerts.", moved)
     except Exception as exc:
         logger.error("Failed to check all alert prices: %s", exc)
 

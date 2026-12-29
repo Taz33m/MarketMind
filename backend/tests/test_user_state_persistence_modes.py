@@ -79,6 +79,89 @@ class UserStatePersistenceModeTests(unittest.TestCase):
     def _user_file(self, user_id, filename):
         return os.path.join(backend_api.USER_DATA_DIR, user_id, filename)
 
+    def test_mm02_interleaved_prediction_orders_commit_once_and_never_oversell(self):
+        from unittest.mock import patch
+
+        limiter = patch.object(backend_api.limiter, "enabled", False)
+        limiter.start()
+        self.addCleanup(limiter.stop)
+        for mode in ("json", "postgres", "dual"):
+            with self.subTest(mode=mode):
+                self._set_mode(mode)
+                user_id = "orders_" + mode
+                other = backend_api.app.test_client()
+                nested = []
+
+                def order(client, market, side="buy"):
+                    return client.post("/prediction-markets/" + side, headers=self._auth_headers(user_id),
+                                       json={"market_id": market, "outcome": "Yes", "contracts": 10})
+
+                def quote(market, exchange):
+                    if not nested:
+                        nested.append(None)
+                        nested[0] = order(other, "B")
+                    return {"id": market, "question": market, "is_open": True, "prices": {"Yes": 0.5}}
+
+                with patch.object(backend_api, "pm_get_market", quote):
+                    self.assertEqual(order(self.client, "A").status_code, 200)
+                    self.assertEqual(nested[0].status_code, 200)
+                    state = backend_api.load_prediction_portfolio(user_id)
+                    self.assertEqual(state["cash"], 9990)
+                    self.assertEqual(set(state["positions"]), {"A::Yes", "B::Yes"})
+                    self.assertEqual(len(state["trade_history"]), 2)
+
+                    def quote_while_selling(market, exchange):
+                        with patch.object(backend_api, "pm_get_market", quote):
+                            nested.append(order(other, "A", "sell"))
+                        return quote(market, exchange)
+
+                    with patch.object(backend_api, "pm_get_market", quote_while_selling):
+                        self.assertEqual(order(self.client, "A", "sell").status_code, 400)
+                    self.assertEqual(nested[-1].status_code, 200)
+                    state = backend_api.load_prediction_portfolio(user_id)
+                    self.assertEqual(state["cash"], 9995)
+                    self.assertEqual(set(state["positions"]), {"B::Yes"})
+                    self.assertEqual(len(state["trade_history"]), 3)
+                    if mode == "dual":
+                        self.assertEqual(backend_api._load_prediction_portfolio_json(user_id)["cash"], 9995)
+
+    def test_mm03_worker_preserves_new_rules_and_respects_deletions(self):
+        import pandas as pd
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        limiter = patch.object(backend_api.limiter, "enabled", False)
+        limiter.start()
+        self.addCleanup(limiter.stop)
+        for mode in ("json", "postgres", "dual"):
+            with self.subTest(mode=mode):
+                self._set_mode(mode)
+                user_id = "alerts_" + mode
+                headers = self._auth_headers(user_id)
+                responses = []
+
+                def add(ticker):
+                    return self.client.post("/notifications", headers=headers,
+                                            json={"ticker": ticker, "condition": "above", "target_price": 100})
+
+                def prices(*args, **kwargs):
+                    responses.append(add("BBB").status_code)
+                    responses.append(self.client.delete("/notifications/" + cancelled, headers=headers).status_code)
+                    return pd.DataFrame({("Close", "AAA"): [101.], ("Close", "CCC"): [102.]})
+
+                with patch.object(backend_api.yf, "Ticker", return_value=SimpleNamespace(info={"regularMarketPrice": 99})), \
+                     patch.object(backend_api.yf, "download", prices):
+                    self.assertEqual(add("AAA").status_code, 201)
+                    cancelled = add("CCC").get_json()["id"]
+                    backend_api._check_alerts_for_user(user_id)
+                self.assertEqual(responses, [201, 200])
+                state = backend_api.load_notifications(user_id)
+                self.assertEqual([r["ticker"] for r in state["active"]], ["BBB"])
+                self.assertEqual(len(state["triggered"]), 1)
+                self.assertIn("AAA", state["triggered"][0]["message"])
+                if mode == "dual":
+                    self.assertEqual(backend_api._load_notifications_json(user_id), state)
+
     def test_postgres_mode_routes_use_sql_storage_without_json_writes(self):
         self._set_mode("postgres")
 

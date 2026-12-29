@@ -13,15 +13,13 @@ def handle_notifications_handler(
     request_obj,
     get_current_user_id_fn,
     load_notifications_fn,
-    save_notifications_fn,
+    update_notifications_fn,
     jsonify_fn=jsonify,
     yf_module=yf,
     uuid_module=uuid,
     datetime_cls=datetime,
 ):
     user_id = get_current_user_id_fn()
-    notifications = load_notifications_fn(user_id)
-
     if request_obj.method == 'POST':
         try:
             data = request_obj.get_json()
@@ -42,13 +40,12 @@ def handle_notifications_handler(
                 "target_price": float(data['target_price']),
                 "created_at": datetime_cls.now().isoformat(),
             }
-            notifications['active'].append(new_alert)
-            save_notifications_fn(notifications, user_id)
+            update_notifications_fn(user_id, lambda state: state["active"].append(new_alert))
             return jsonify_fn(new_alert), 201
         except Exception as exc:
             return jsonify_fn({"error": str(exc)}), 500
 
-    return jsonify_fn(notifications.get('active', []))
+    return jsonify_fn(load_notifications_fn(user_id).get('active', []))
 
 
 def create_smart_alert_handler(
@@ -56,7 +53,8 @@ def create_smart_alert_handler(
     request_obj,
     get_current_user_id_fn,
     load_notifications_fn,
-    save_notifications_fn,
+    update_notifications_fn=None,
+    save_notifications_fn=None,
     jsonify_fn=jsonify,
     yf_module=yf,
     uuid_module=uuid,
@@ -142,7 +140,6 @@ def create_smart_alert_handler(
             else:
                 target_price = current_price * 0.99 if is_drop else current_price * 1.01
 
-        notifications = load_notifications_fn(user_id)
         new_alert = {
             "id": str(uuid_module.uuid4()),
             "ticker": detected_ticker,
@@ -154,8 +151,12 @@ def create_smart_alert_handler(
             "created_at": datetime_cls.now().isoformat(),
         }
 
-        notifications['active'].append(new_alert)
-        save_notifications_fn(notifications, user_id)
+        if update_notifications_fn is not None:
+            update_notifications_fn(user_id, lambda state: state["active"].append(new_alert))
+        else:
+            notifications = load_notifications_fn(user_id)
+            notifications["active"].append(new_alert)
+            save_notifications_fn(notifications, user_id)
 
         return jsonify_fn({
             'message': 'Smart alert created successfully',
@@ -167,61 +168,39 @@ def create_smart_alert_handler(
         return jsonify_fn({'error': str(exc)}), 500
 
 
-def delete_notification_handler(
-    alert_id,
-    *,
-    get_current_user_id_fn,
-    load_notifications_fn,
-    save_notifications_fn,
-    jsonify_fn=jsonify,
-):
-    user_id = get_current_user_id_fn()
-    notifications = load_notifications_fn(user_id)
-    notifications['active'] = [a for a in notifications['active'] if a['id'] != alert_id]
-    save_notifications_fn(notifications, user_id)
+def _remove(state, collection, alert_id):
+    state[collection] = [alert for alert in state[collection] if alert["id"] != alert_id]
+
+
+def delete_notification_handler(alert_id, *, get_current_user_id_fn, update_notifications_fn, jsonify_fn=jsonify):
+    update_notifications_fn(get_current_user_id_fn(), lambda state: _remove(state, "active", alert_id))
     return jsonify_fn({"message": "Alert deleted"}), 200
 
 
 def get_triggered_notifications_handler(
-    *,
-    request_obj,
-    get_current_user_id_fn,
-    load_notifications_fn,
-    save_notifications_fn,
-    jsonify_fn=jsonify,
+    *, request_obj, get_current_user_id_fn, load_notifications_fn, update_notifications_fn, jsonify_fn=jsonify,
 ):
     user_id = get_current_user_id_fn()
-    notifications = load_notifications_fn(user_id)
+    if request_obj.method == "GET":
+        if request_obj.args.get("all") == "true":
+            return jsonify_fn(load_notifications_fn(user_id).get("triggered", []))
 
-    if request_obj.method == 'GET':
-        if request_obj.args.get('all') == 'true':
-            return jsonify_fn(notifications.get('triggered', []))
+        def mark_seen(state):
+            unseen = [alert for alert in state["triggered"] if not alert.get("seen")]
+            for alert in unseen:
+                alert["seen"] = True
+            return unseen
 
-        unseen_alerts = [a for a in notifications['triggered'] if not a.get('seen', False)]
-        for alert in notifications['triggered']:
-            alert['seen'] = True
-        save_notifications_fn(notifications, user_id)
-        return jsonify_fn(unseen_alerts)
+        return jsonify_fn(update_notifications_fn(user_id, mark_seen))
 
-    if request_obj.args.get('id'):
-        alert_id = request_obj.args.get('id')
-        notifications['triggered'] = [a for a in notifications['triggered'] if a['id'] != alert_id]
+    alert_id = request_obj.args.get("id")
+    if alert_id:
+        update_notifications_fn(user_id, lambda state: _remove(state, "triggered", alert_id))
     else:
-        notifications['triggered'] = []
-    save_notifications_fn(notifications, user_id)
+        update_notifications_fn(user_id, lambda state: state["triggered"].clear())
     return jsonify_fn({"message": "Triggered alerts cleared"}), 200
 
 
-def delete_triggered_notification_handler(
-    alert_id,
-    *,
-    get_current_user_id_fn,
-    load_notifications_fn,
-    save_notifications_fn,
-    jsonify_fn=jsonify,
-):
-    user_id = get_current_user_id_fn()
-    notifications = load_notifications_fn(user_id)
-    notifications['triggered'] = [a for a in notifications['triggered'] if a['id'] != alert_id]
-    save_notifications_fn(notifications, user_id)
+def delete_triggered_notification_handler(alert_id, *, get_current_user_id_fn, update_notifications_fn, jsonify_fn=jsonify):
+    update_notifications_fn(get_current_user_id_fn(), lambda state: _remove(state, "triggered", alert_id))
     return jsonify_fn({"message": "Alert dismissed"}), 200
