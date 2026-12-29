@@ -12,8 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * with parameters (search terms, filters) can call `refetch(query)`.
  *
  * Errors are surfaced as `error` (the thrown Error's `.message`), matching the
- * existing `apiRequest` contract. A mounted-guard prevents state updates after
- * unmount (a latent-bug fix that does not change rendered output).
+ * existing `apiRequest` contract. Only the latest request may update state.
  *
  * @param {(...args: any[]) => Promise<any>} fetcher
  * @param {any[]} deps  re-run the immediate fetch when these change (like useEffect deps)
@@ -31,10 +30,12 @@ export function useApiData(fetcher, deps = [], options = {}) {
     const [error, setError] = useState('');
 
     const mountedRef = useRef(true);
+    const requestId = useRef(0);
     useEffect(() => {
         mountedRef.current = true;
         return () => {
             mountedRef.current = false;
+            requestId.current += 1;
         };
     }, []);
 
@@ -45,6 +46,8 @@ export function useApiData(fetcher, deps = [], options = {}) {
 
     const refetch = useCallback(
         async (...args) => {
+            const id = ++requestId.current;
+            const isCurrent = () => mountedRef.current && requestId.current === id;
             setLoading(true);
             setError('');
             if (clearOnFetch) {
@@ -52,17 +55,17 @@ export function useApiData(fetcher, deps = [], options = {}) {
             }
             try {
                 const result = await fetcherRef.current(...args);
-                if (mountedRef.current) {
+                if (isCurrent()) {
                     setData(result);
                 }
                 return result;
             } catch (err) {
-                if (mountedRef.current) {
+                if (isCurrent()) {
                     setError(err?.message ?? String(err));
                 }
                 return undefined;
             } finally {
-                if (mountedRef.current) {
+                if (isCurrent()) {
                     setLoading(false);
                 }
             }

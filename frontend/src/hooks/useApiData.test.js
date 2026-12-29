@@ -2,6 +2,21 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import { useApiData } from './useApiData';
 
 describe('useApiData', () => {
+    test('MM-21 stale errors cannot interrupt loading for a newer request', async () => {
+        let rejectOld, resolveNew;
+        const fetcher = vi.fn()
+            .mockImplementationOnce(() => new Promise((_, reject) => { rejectOld = reject; }))
+            .mockImplementationOnce(() => new Promise(resolve => { resolveNew = resolve; }));
+        const { result } = renderHook(() => useApiData(fetcher));
+        act(() => { result.current.refetch(); });
+        await act(async () => { rejectOld(new Error('Out of date')); });
+        expect(result.current.error).toBe('');
+        expect(result.current.loading).toBe(true);
+        await act(async () => { resolveNew('New'); });
+        expect(result.current.data).toBe('New');
+        expect(result.current.loading).toBe(false);
+    });
+
     test('immediate fetch: loading is true then resolves with data', async () => {
         const fetcher = vi.fn().mockResolvedValue({ ok: 1 });
         const { result } = renderHook(() => useApiData(fetcher, []));
