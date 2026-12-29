@@ -305,13 +305,13 @@ function draw() {
   const label = (n) =>
     "$" + (portfolio ? (n / 1000).toFixed(1) + "k" : Math.round(n));
   box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true">
-    <defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop stop-color="var(--mint)" stop-opacity=".26"/><stop offset="1" stop-color="var(--mint)" stop-opacity="0"/></linearGradient></defs>
+    <defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".26"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
     ${[0, 1, 2, 3, 4].map((j) => `<path d="M0 ${8 + (j * H) / 4}h${W}" stroke="var(--border)" stroke-dasharray="3 4"/><text x="${w - 1}" y="${12 + (j * H) / 4}" text-anchor="end">${label(high - (j * (high - low)) / 4)}</text>`).join("")}
     ${ticks.map((i, j) => `<text x="${x(i)}" y="${h - 3}" text-anchor="${j ? "middle" : "start"}">${date(dates[i])}</text>`).join("")}
     <path d="${line(0, n)} L${split} ${H + 8} L0 ${H + 8}Z" fill="url(#fade)"/>
-    <path d="${line(0, n)}" fill="none" stroke="var(--mint)" stroke-width="2.6" stroke-linejoin="round"/>
-    ${future ? `<rect x="${split}" y="8" width="${W - split}" height="${H}" fill="var(--violet)" opacity=".065"/><path d="M${split} 8v${H}" stroke="var(--violet)" stroke-dasharray="4 5" opacity=".48"/><path d="${line(n - 1)}" stroke="var(--violet)" fill="none" stroke-width="2.5" stroke-dasharray="6 5" stroke-linecap="round"/><circle cx="${W}" cy="${y(values.at(-1))}" r="4" fill="var(--violet)"/>` : ""}
-    <circle cx="${split}" cy="${y(history.at(-1))}" r="9" fill="var(--mint)" opacity=".18"/><circle cx="${split}" cy="${y(history.at(-1))}" r="4.5" fill="var(--mint)" stroke="var(--panel)" stroke-width="1.5"/></svg>
+    <path d="${line(0, n)}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linejoin="round"/>
+    ${future ? `<rect x="${split}" y="8" width="${W - split}" height="${H}" fill="var(--forecast)" opacity=".065"/><path d="M${split} 8v${H}" stroke="var(--forecast)" stroke-dasharray="4 5" opacity=".48"/><path d="${line(n - 1)}" stroke="var(--forecast)" fill="none" stroke-width="2.5" stroke-dasharray="6 5" stroke-linecap="round"/><circle cx="${W}" cy="${y(values.at(-1))}" r="4" fill="var(--forecast)"/>` : ""}
+    <circle cx="${split}" cy="${y(history.at(-1))}" r="9" fill="var(--accent)" opacity=".18"/><circle cx="${split}" cy="${y(history.at(-1))}" r="4.5" fill="var(--accent)" stroke="var(--panel)" stroke-width="1.5"/></svg>
     <div class="cursor" hidden></div><output hidden></output>`;
   const tip = box.querySelector("output"),
     cursor = box.querySelector(".cursor");

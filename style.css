@@ -8,17 +8,18 @@
   box-sizing: border-box;
 }
 body {
-  --bg: #090e16;
-  --panel: #101721;
-  --bar: #0c121c;
-  --soft: #182230;
-  --border: #232e3d;
-  --fg: #f2f6fc;
-  --muted: #95a4ba;
-  --mint: #31dcc0;
-  --red: #ff7389;
-  --violet: #b097ff;
-  --tint: #10302f;
+  --bg: #030712;
+  --panel: #0f172a;
+  --bar: #0f172a;
+  --soft: #1e293b;
+  --border: #334155;
+  --fg: #f1f5f9;
+  --muted: #94a3b8;
+  --accent: #60a5fa;
+  --red: #f87171;
+  --forecast: #fbbf24;
+  --tint: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  --positive: #4ade80;
   color-scheme: dark;
   margin: 0;
   background: var(--bg);
@@ -30,17 +31,18 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .light {
-  --bg: #f4f7fb;
+  --bg: #f8fafc;
   --panel: white;
   --bar: white;
-  --soft: #edf2f7;
-  --border: #dce3ed;
-  --fg: #162032;
-  --muted: #53647a;
-  --mint: #047d6b;
-  --red: #c53451;
-  --violet: #784fd1;
-  --tint: #e0f7f1;
+  --soft: #f1f5f9;
+  --border: #e2e8f0;
+  --fg: #0f172a;
+  --muted: #475569;
+  --accent: #2563eb;
+  --red: #dc2626;
+  --forecast: #d97706;
+  --tint: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  --positive: #16a34a;
   color-scheme: light;
 }
 button,
@@ -79,10 +81,10 @@ h2,
 }
 button:hover,
 a:hover {
-  color: var(--mint);
+  color: var(--accent);
 }
 :focus-visible {
-  outline: 2px solid var(--mint);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 svg {
@@ -102,11 +104,12 @@ header {
   height: 76px;
   gap: 5%;
 }
-.brand {
-  font-size: 22px;
-  font-weight: 730;
-  letter-spacing: -1px;
-  gap: 8px;
+.brand-light,
+.light .brand-dark {
+  display: none;
+}
+.light .brand-light {
+  display: block;
 }
 nav {
   display: flex;
@@ -119,14 +122,14 @@ nav a {
   position: relative;
 }
 nav [aria-current] {
-  color: var(--mint);
+  color: var(--accent);
 }
 nav [aria-current]:after {
   content: "";
   position: absolute;
   bottom: -1px;
   height: 3px;
-  background: var(--mint);
+  background: var(--accent);
   width: 100%;
   border-radius: 4px;
 }
@@ -146,7 +149,7 @@ select,
   font-size: 13px;
 }
 #about {
-  color: var(--mint);
+  color: var(--accent);
   background: var(--tint);
   border: 0;
   border-radius: 24px;
@@ -167,7 +170,7 @@ select,
 }
 .icon:hover,
 #theme:hover {
-  color: var(--mint);
+  color: var(--accent);
 }
 .heading,
 .row {
@@ -205,7 +208,7 @@ h2 {
 }
 #search:hover,
 .pills button:hover {
-  border-color: var(--mint);
+  border-color: var(--accent);
 }
 kbd {
   margin-left: auto;
@@ -285,7 +288,7 @@ dialog {
   background: white;
 }
 .toggle[aria-pressed="true"] span {
-  background: var(--violet);
+  background: var(--accent);
 }
 .toggle[aria-pressed="true"] span:before {
   margin-left: auto;
@@ -315,7 +318,7 @@ small,
   font-size: 13px;
 }
 .up {
-  color: var(--mint);
+  color: var(--positive);
 }
 .down {
   color: var(--red);
@@ -348,7 +351,7 @@ small,
 }
 .ranges button:is(:hover, [aria-pressed="true"]),
 .stock[aria-pressed="true"] {
-  color: var(--mint);
+  color: var(--accent);
   background: var(--tint);
 }
 .key {
@@ -360,13 +363,13 @@ small,
 .key span:before {
   content: "";
   width: 18px;
-  border-top: 2px solid var(--mint);
+  border-top: 2px solid var(--accent);
 }
 .key span {
   margin-left: 10px;
 }
 .key span:before {
-  border-top: 2px dashed var(--violet);
+  border-top: 2px dashed var(--forecast);
 }
 .plot {
   height: clamp(215px, 26vh, 310px);
@@ -456,7 +459,7 @@ tbody tr:hover,
   background: var(--soft);
 }
 .stock[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mint) 27%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 27%, transparent);
 }
 .identity {
   min-width: 0;
@@ -486,13 +489,13 @@ tbody tr:hover,
 .brief {
   background: linear-gradient(
     118deg,
-    color-mix(in srgb, var(--violet) 8%, var(--panel)),
+    color-mix(in srgb, var(--accent) 8%, var(--panel)),
     var(--panel) 70%
   );
 }
 .brief h2 svg,
 .summary h2 svg {
-  color: var(--violet);
+  color: var(--accent);
   width: 22px;
   height: 22px;
 }
@@ -507,9 +510,9 @@ tbody tr:hover,
   color: var(--muted);
 }
 .pills button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--violet) 14%, transparent);
-  border-color: color-mix(in srgb, var(--violet) 40%, transparent);
-  color: var(--violet);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--accent);
 }
 p {
   color: color-mix(in srgb, var(--fg) 57%, var(--muted));
@@ -523,7 +526,7 @@ p strong {
   margin: 18px 0 5px;
 }
 .link {
-  color: var(--mint);
+  color: var(--accent);
   font-size: 13px;
   font-weight: 580;
   margin-top: 18px;
@@ -576,7 +579,7 @@ tbody tr {
 }
 .active {
   background: var(--tint);
-  color: var(--mint);
+  color: var(--accent);
 }
 .allocation {
   display: flex;
@@ -601,7 +604,7 @@ tbody tr {
   display: block;
   height: 100%;
   border-radius: 8px;
-  background: var(--mint);
+  background: var(--accent);
 }
 select {
   background: var(--soft);
@@ -708,13 +711,9 @@ input {
   .tools {
     gap: 7px;
   }
-  .brand {
-    font-size: 18px;
-    gap: 4px;
-  }
   .brand img {
-    width: 28px;
-    height: 28px;
+    width: 48px;
+    height: 48px;
   }
   #about {
     padding: 6px 8px;
@@ -892,9 +891,6 @@ input {
   .ticker,
   #about svg {
     display: none;
-  }
-  .brand {
-    font-size: 16px;
   }
   .quote {
     font-size: 23px;

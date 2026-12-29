@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#090e17" />
+    <meta name="theme-color" content="#030712" />
     <title>MarketMind · Interactive demo</title>
     <meta
       name="description"
       content="Explore six stocks, compare seven-session forecasts and inspect a paper portfolio. A read-only MarketMind demo with simulated data."
     />
-    <link rel="icon" href="./mark.svg" />
+    <link rel="icon" href="./marketmindlogo.png" />
     <link rel="stylesheet" href="./style.css" />
     <script defer src="./icons.js"></script>
     <script defer src="./demo.js"></script>
@@ -17,9 +17,10 @@
   <body>
     <header>
       <div class="wrap top">
-        <a class="brand" href="#overview"
-          ><img src="./mark.svg" alt="" width="36" height="36" />MarketMind</a
-        >
+        <a class="brand" href="#overview" aria-label="MarketMind overview">
+          <img class="brand-dark" src="./marketmindtransparent.png" alt="MarketMind" width="62" height="62" />
+          <img class="brand-light" src="./marketmindtransparentdark.png" alt="MarketMind" width="62" height="62" />
+        </a>
         <nav aria-label="Workspace">
           <a href="#overview"><i data-i="layout-dashboard"></i>Overview</a>
           <a href="#forecasts"
