@@ -1,9 +1,11 @@
 import React from 'react';
 
 const StockPredictionCard = ({ data }) => {
-    const spe = Math.abs(((data.recentPredicted - data.recentClose) / data.recentClose) * 100);
-    const isAccurate = spe <= 1;
-    const changeColor = isAccurate ? 'text-mm-positive' : 'text-mm-negative';
+    const change = data.recentClose > 0 && Number.isFinite(data.recentPredicted)
+        ? ((data.recentPredicted - data.recentClose) / data.recentClose) * 100
+        : null;
+    const changeColor = change > 0 ? 'text-mm-positive' : change < 0 ? 'text-mm-negative' : 'text-mm-text-secondary';
+    const projected = Number.isFinite(change) ? `${change > 0 ? '+' : ''}${change.toFixed(2)}%` : 'Unavailable';
 
     const DataRow = ({ label, value }) => (
         <div className="flex justify-between py-3 border-b border-mm-border last:border-b-0">
@@ -23,7 +25,7 @@ const StockPredictionCard = ({ data }) => {
                 </div>
                 <div className="text-right">
                     <div className={`flex items-center justify-end text-lg font-semibold ${changeColor}`}>
-                        <span>Prediction Error: {spe.toFixed(2)}%</span>
+                        <span>Projected next-session change {projected}</span>
                     </div>
                 </div>
             </div>

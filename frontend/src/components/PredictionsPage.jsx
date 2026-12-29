@@ -210,7 +210,7 @@ const PredictionsPage = () => {
                                 <p className="text-xl font-semibold text-mm-positive">${predictionData.recentClose}</p>
                             </div>
                             <div className="text-center">
-                                <p className="text-sm text-mm-text-secondary mb-1">Predicted Close</p>
+                                <p className="text-sm text-mm-text-secondary mb-1">Next Session Close (Forecast)</p>
                                 <p className="text-xl font-semibold text-mm-accent-primary">${predictionData.recentPredicted}</p>
                             </div>
                         </div>
@@ -232,7 +232,7 @@ const PredictionsPage = () => {
                         <h3 className="font-semibold text-mm-accent-primary mb-2">About These Predictions</h3>
                         <ul className="text-sm text-mm-text-secondary space-y-1">
                             <li>• Predictions are based on historical price patterns using machine learning</li>
-                            <li>• Lower prediction error percentage indicates higher accuracy</li>
+                            <li>• Projected change compares the next forecast with the most recent close.</li>
                             <li>• Use predictions as one of many tools for investment research</li>
                             <li>• Past performance does not guarantee future results</li>
                         </ul>
