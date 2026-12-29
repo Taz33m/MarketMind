@@ -3,6 +3,7 @@ import StockPredictionCard from './ui/StockPredictionCard';
 import PredictionChart from './charts/PredictionChart';
 import ModelComparisonCard from './ui/ModelComparisonCard';
 import { API_ENDPOINTS, apiRequest } from '../config/api';
+import { useApiData } from '../hooks/useApiData';
 import { useNavigation } from '../context/NavigationContext';
 
 const DEFAULT_SINGLE_MODEL = 'LinReg';
@@ -15,6 +16,10 @@ const PredictionsPage = () => {
     const [error, setError] = useState('');
     const [useEnsemble, setUseEnsemble] = useState(true);
     const [useModel, setUseModel] = useState(DEFAULT_SINGLE_MODEL);
+
+    const { data: modelInfo, refetch: fetchModels } = useApiData(
+        () => apiRequest(API_ENDPOINTS.PREDICTION_MODELS), [], { immediate: false }
+    );
 
     const buildPredictionEndpoint = (searchTicker) => {
         const selectedModel = useModel || DEFAULT_SINGLE_MODEL;
@@ -65,6 +70,7 @@ const PredictionsPage = () => {
 
     const handleSelectSingleModelMode = () => {
         setUseEnsemble(false);
+        if (!modelInfo) fetchModels();
         if (!useModel) {
             setUseModel(DEFAULT_SINGLE_MODEL);
         }
@@ -136,7 +142,7 @@ const PredictionsPage = () => {
                                     d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"
                                 />
                             </svg>
-                            Ensemble Mode (All Models)
+                            Ensemble Mode (Validation Weighted)
                         </button>
                         <button
                             type="button"
@@ -167,12 +173,11 @@ const PredictionsPage = () => {
                                 <button type="button" onClick={() => setUseModel('GradientBoosting')} className={modelButtonClass(useModel === 'GradientBoosting')}>
                                     Gradient Boosting
                                 </button>
-                                <button type="button" onClick={() => setUseModel('LightGBM')} className={modelButtonClass(useModel === 'LightGBM')}>
-                                    LightGBM
-                                </button>
-                                <button type="button" onClick={() => setUseModel('CatBoost')} className={modelButtonClass(useModel === 'CatBoost')}>
-                                    CatBoost
-                                </button>
+                                {['LightGBM', 'CatBoost'].map(model => modelInfo?.optionalModels?.[model] && (
+                                    <button key={model} type="button" onClick={() => setUseModel(model)} className={modelButtonClass(useModel === model)}>
+                                        {model}
+                                    </button>
+                                ))}
                                 <button type="button" onClick={() => setUseModel('LSTM')} className={modelButtonClass(useModel === 'LSTM')}>
                                     LSTM
                                 </button>
@@ -210,7 +215,7 @@ const PredictionsPage = () => {
                                 <p className="text-xl font-semibold text-mm-positive">${predictionData.recentClose}</p>
                             </div>
                             <div className="text-center">
-                                <p className="text-sm text-mm-text-secondary mb-1">Predicted Close</p>
+                                <p className="text-sm text-mm-text-secondary mb-1">Next Session Close (Forecast)</p>
                                 <p className="text-xl font-semibold text-mm-accent-primary">${predictionData.recentPredicted}</p>
                             </div>
                         </div>
@@ -232,7 +237,7 @@ const PredictionsPage = () => {
                         <h3 className="font-semibold text-mm-accent-primary mb-2">About These Predictions</h3>
                         <ul className="text-sm text-mm-text-secondary space-y-1">
                             <li>• Predictions are based on historical price patterns using machine learning</li>
-                            <li>• Lower prediction error percentage indicates higher accuracy</li>
+                            <li>• Projected change compares the next forecast with the most recent close.</li>
                             <li>• Use predictions as one of many tools for investment research</li>
                             <li>• Past performance does not guarantee future results</li>
                         </ul>

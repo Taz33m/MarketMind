@@ -58,7 +58,7 @@ except Exception:
     CATBOOST_AVAILABLE = False
 
 
-FEATURE_SPEC_VERSION = "prediction-stack-v2"
+FEATURE_SPEC_VERSION = "prediction-stack-v3"
 PREDICTION_HORIZON = 7
 PREDICTION_PREVIEW_HORIZON = 3
 SEASON_LENGTH = 5
@@ -75,20 +75,9 @@ PERIOD_SESSION_COUNTS = {
     "2y": 504,
 }
 
-PRODUCTION_ENSEMBLE_MODELS = (
-    "auto_arima",
-    "linear_regression",
-    "random_forest",
-    "xgboost",
-    "gradient_boosting",
-    "lightgbm",
-    "catboost",
-    "lstm",
-    "transformer"
-)
-
 BENCHMARK_MODELS = ("naive", "seasonal_naive_5", "auto_arima")
-ML_MODELS = ("linear_regression", "random_forest", "xgboost", "gradient_boosting", "lightgbm", "catboost", "lstm", "transformer")
+ML_MODELS = ("linear_regression", "random_forest", "xgboost", "gradient_boosting", "lightgbm", "catboost")
+PRODUCTION_ENSEMBLE_MODELS = ("auto_arima", *ML_MODELS)
 
 _CACHE: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
 
@@ -104,7 +93,13 @@ def _cache_get(key: Tuple[Any, ...]) -> Any:
 
 
 def _cache_set(key: Tuple[Any, ...], value: Any) -> Any:
-    _CACHE[key] = {"ts": time.time(), "value": copy.deepcopy(value)}
+    # Revised input windows get new keys. Drop expired fits even if those old
+    # versions are never explicitly requested again.
+    now = time.time()
+    for stale, entry in list(_CACHE.items()):
+        if now - entry["ts"] > CACHE_TTL_SECONDS:
+            _CACHE.pop(stale, None)
+    _CACHE[key] = {"ts": now, "value": copy.deepcopy(value)}
     return value
 
 
@@ -147,11 +142,16 @@ def _standardize_ohlcv(df: Optional[pd.DataFrame]) -> pd.DataFrame:
     standardized = standardized.sort_index()
     for column in standardized.columns:
         standardized[column] = pd.to_numeric(standardized[column], errors="coerce")
-    standardized["Close"] = standardized["Close"].ffill().bfill()
+    # The fallback providers also come through here. Never roll the forecast
+    # cutoff back, or invent the last close, when the newest bar is unusable.
+    valid = standardized["Close"].gt(0) & np.isfinite(standardized["Close"])
+    if not valid.fillna(False).iloc[-1]:
+        return standardized.iloc[0:0]
+    standardized = standardized.loc[valid].copy()
     standardized["Open"] = standardized["Open"].ffill().bfill().fillna(standardized["Close"])
     standardized["High"] = standardized["High"].ffill().bfill().fillna(standardized["Close"])
     standardized["Low"] = standardized["Low"].ffill().bfill().fillna(standardized["Close"])
-    standardized["Volume"] = standardized["Volume"].ffill().bfill().fillna(1.0)
+    standardized["Volume"] = standardized["Volume"].ffill().fillna(1.0)
     standardized = standardized.dropna(subset=["Close"])
     return standardized
 
@@ -191,29 +191,37 @@ def _coerce_ohlcv_from_input(df: pd.DataFrame) -> pd.DataFrame:
     return standardized
 
 
+def _volume_ratios(ohlcv: pd.DataFrame) -> pd.DataFrame:
+    volume = pd.to_numeric(ohlcv["Volume"], errors="coerce").replace(0, np.nan)
+    ratios = pd.DataFrame({
+        f"volume_ratio_{window}": volume / volume.rolling(window, min_periods=1).mean()
+        for window in (5, 20)
+    })
+    return ratios.replace([np.inf, -np.inf], np.nan).fillna(1.0)
+
+
 def _build_long_frame(ohlcv: pd.DataFrame, ticker: str) -> pd.DataFrame:
     dates = pd.to_datetime(ohlcv.index).tz_localize(None)
-    volume = pd.to_numeric(ohlcv["Volume"], errors="coerce").replace(0, np.nan)
-    frame = pd.DataFrame(
+    # Each row predicts its session's close before that session's volume is known.
+    ratios = _volume_ratios(ohlcv).shift(1, fill_value=1.0)
+    return pd.DataFrame(
         {
             "unique_id": _normalize_ticker(ticker),
             "ds": np.arange(1, len(ohlcv) + 1, dtype=int),
-            "y": pd.to_numeric(ohlcv["Close"], errors="coerce").astype(float),
-            "volume_ratio_5": (
-                volume / volume.rolling(window=5, min_periods=1).mean()
-            ).replace([np.inf, -np.inf], 1.0),
-            "volume_ratio_20": (
-                volume / volume.rolling(window=20, min_periods=1).mean()
-            ).replace([np.inf, -np.inf], 1.0),
+            "y": pd.to_numeric(ohlcv["Close"], errors="coerce").to_numpy(dtype=float),
+            "volume_ratio_5": ratios["volume_ratio_5"].to_numpy(),
+            "volume_ratio_20": ratios["volume_ratio_20"].to_numpy(),
             "session_weekday": dates.weekday.astype(int),
             "session_month": dates.month.astype(int),
             "session_quarter": dates.quarter.astype(int),
         },
         index=dates,
     )
-    frame["volume_ratio_5"] = frame["volume_ratio_5"].fillna(1.0)
-    frame["volume_ratio_20"] = frame["volume_ratio_20"].fillna(1.0)
-    return frame
+
+
+def _history_key(ohlcv: pd.DataFrame) -> bytes:
+    # Equal-length windows may have different cutoffs or revised observations.
+    return pd.util.hash_pandas_object(ohlcv[["Close", "Volume"]], index=True).to_numpy().tobytes()
 
 
 def _future_session_dates(last_date: pd.Timestamp, horizon: int) -> List[pd.Timestamp]:
@@ -224,8 +232,11 @@ def _future_session_dates(last_date: pd.Timestamp, horizon: int) -> List[pd.Time
     )
 
 
-def _build_future_exogenous(long_df: pd.DataFrame, future_dates: List[pd.Timestamp]) -> pd.DataFrame:
-    last_row = long_df.iloc[-1]
+def _build_future_exogenous(
+    long_df: pd.DataFrame, future_dates: List[pd.Timestamp], ohlcv: pd.DataFrame,
+) -> pd.DataFrame:
+    # Carry the last completed session's observed ratios through the forecast.
+    last_row = _volume_ratios(ohlcv).iloc[-1]
     ds_start = int(long_df["ds"].iloc[-1]) + 1
     rows = []
     for offset, session_date in enumerate(future_dates):
@@ -257,6 +268,10 @@ def _build_mlforecast(models: Dict[str, Any]) -> MLForecast:
         },
         num_threads=1,
     )
+
+
+def optional_model_availability() -> Dict[str, bool]:
+    return {"LightGBM": LIGHTGBM_AVAILABLE, "CatBoost": CATBOOST_AVAILABLE}
 
 
 def _build_ml_models() -> Dict[str, Any]:
@@ -333,14 +348,14 @@ def _forecast_ml_models(
     ticker: str = "AAPL",
 ) -> Dict[str, Any]:
     requested = tuple(name for name in (model_names or ML_MODELS) if name in _build_ml_models())
-    cache_key = ("ml_forecast", _normalize_ticker(ticker), tuple(sorted(requested)), len(ohlcv), horizon)
+    cache_key = ("ml_forecast", _normalize_ticker(ticker), tuple(sorted(requested)), _history_key(ohlcv), horizon)
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
 
     long_df = _build_long_frame(ohlcv, ticker)
     future_dates = _future_session_dates(ohlcv.index[-1], horizon)
-    future_x = _build_future_exogenous(long_df, future_dates)
+    future_x = _build_future_exogenous(long_df, future_dates, ohlcv)
     models = {name: estimator for name, estimator in _build_ml_models().items() if name in requested}
     fcst = _build_mlforecast(models)
     fcst.fit(long_df.reset_index(drop=True), static_features=[])
@@ -366,7 +381,7 @@ def _forecast_statistical_models(
     horizon: int = PREDICTION_HORIZON,
     ticker: str = "AAPL",
 ) -> Dict[str, Any]:
-    cache_key = ("stats_forecast", _normalize_ticker(ticker), len(ohlcv), horizon)
+    cache_key = ("stats_forecast", _normalize_ticker(ticker), _history_key(ohlcv), horizon)
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
@@ -403,7 +418,7 @@ def _default_live_weight_windows(series_length: int) -> int:
 
 
 def _ensemble_weights_from_recent_cv(ohlcv: pd.DataFrame, ticker: str) -> Dict[str, float]:
-    cache_key = ("ensemble_weights", _normalize_ticker(ticker), len(ohlcv))
+    cache_key = ("ensemble_weights", _normalize_ticker(ticker), _history_key(ohlcv))
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
@@ -436,7 +451,7 @@ def _ensemble_weights_from_recent_cv(ohlcv: pd.DataFrame, ticker: str) -> Dict[s
         )
 
         errors: Dict[str, float] = {}
-        for model_name in ("linear_regression", "random_forest", "xgboost", "lightgbm", "catboost"):
+        for model_name in ML_MODELS:
             if model_name in ml_cv.columns:
                 errors[model_name] = float(mean_absolute_error(ml_cv["y"], ml_cv[model_name]))
         if "auto_arima" in sf_cv.columns:
@@ -450,7 +465,7 @@ def _ensemble_weights_from_recent_cv(ohlcv: pd.DataFrame, ticker: str) -> Dict[s
         total = sum(inverse.values())
         weights = {name: value / total for name, value in inverse.items()}
     except Exception:
-        available = [name for name in PRODUCTION_ENSEMBLE_MODELS if name != "xgboost" or XGBOOST_AVAILABLE]
+        available = ["auto_arima", *_build_ml_models()]
         weights = {name: 1.0 / len(available) for name in available}
 
     return _cache_set(cache_key, weights)
@@ -472,9 +487,12 @@ def _predict_production_components(
     return ensemble, predictions, ml_result["future_dates"], weights
 
 
-def _confidence_from_model_breakdown(model_predictions: Dict[str, np.ndarray], recent_close: float) -> float:
+def confidence_from_model_breakdown(model_predictions: Dict[str, np.ndarray], recent_close: float) -> float:
+    """Heuristic agreement score based on relative next-session dispersion."""
     first_day = [float(preds[0]) for preds in model_predictions.values() if preds is not None and len(preds)]
-    if len(first_day) <= 1 or recent_close == 0:
+    if not math.isfinite(recent_close) or recent_close <= 0 or not all(map(math.isfinite, first_day)):
+        return 55.0
+    if len(first_day) <= 1:
         return 85.0
     mean_prediction = sum(first_day) / len(first_day)
     dispersion = sum(abs(pred - mean_prediction) for pred in first_day) / len(first_day)
@@ -587,14 +605,24 @@ def calculate_metrics(actual: np.ndarray, predicted: np.ndarray) -> Dict[str, fl
     }
 
 
-def _evaluation_metrics(actual: np.ndarray, predicted: np.ndarray) -> Dict[str, float]:
+def _one_step_pairs(actual, predicted, prior_close):
+    # Every one-step prediction is made at the preceding observed close.
+    if prior_close is None:
+        return actual[:-1], actual[1:], predicted[1:]
+    return np.r_[prior_close, actual[:-1]], actual, predicted
+
+
+def _evaluation_metrics(
+    actual: np.ndarray, predicted: np.ndarray, *, prior_close: Optional[float] = None,
+) -> Dict[str, float]:
     mae = mean_absolute_error(actual, predicted)
     rmse = math.sqrt(mean_squared_error(actual, predicted))
     mape = mean_absolute_percentage_error(actual, predicted) * 100
     r_squared = r2_score(actual, predicted)
-    if len(predicted) > 1:
-        pred_direction = np.diff(predicted) > 0
-        actual_direction = np.diff(actual) > 0
+    cutoffs, realized, forecasts = _one_step_pairs(actual, predicted, prior_close)
+    if len(cutoffs):
+        pred_direction = np.sign(forecasts - cutoffs)
+        actual_direction = np.sign(realized - cutoffs)
         directional_accuracy = float(np.mean(pred_direction == actual_direction) * 100)
     else:
         directional_accuracy = 0.0
@@ -607,8 +635,12 @@ def _evaluation_metrics(actual: np.ndarray, predicted: np.ndarray) -> Dict[str, 
     }
 
 
-def calculate_trading_returns(predictions: np.ndarray, actuals: np.ndarray, initial_capital: float = 10000) -> Optional[Dict[str, Any]]:
-    if len(predictions) < 2:
+def calculate_trading_returns(
+    predictions: np.ndarray, actuals: np.ndarray, initial_capital: float = 10000,
+    *, prior_close: Optional[float] = None,
+) -> Optional[Dict[str, Any]]:
+    cutoffs, realized, forecasts = _one_step_pairs(actuals, predictions, prior_close)
+    if not len(cutoffs):
         return None
 
     capital = float(initial_capital)
@@ -616,10 +648,8 @@ def calculate_trading_returns(predictions: np.ndarray, actuals: np.ndarray, init
     portfolio_values = [float(initial_capital)]
     num_trades = 0
 
-    for index in range(len(predictions) - 1):
-        pred_return = 0.0 if predictions[index] == 0 else (predictions[index + 1] - predictions[index]) / predictions[index]
-        actual_price = float(actuals[index])
-        next_price = float(actuals[index + 1])
+    for actual_price, next_price, prediction in zip(cutoffs, realized, forecasts):
+        pred_return = (prediction - actual_price) / actual_price if actual_price > 0 else 0.0
 
         if pred_return > 0.005 and shares == 0 and capital > 0:
             shares = capital / actual_price
@@ -636,7 +666,7 @@ def calculate_trading_returns(predictions: np.ndarray, actuals: np.ndarray, init
         capital = shares * float(actuals[-1])
 
     total_return = ((capital - initial_capital) / initial_capital) * 100
-    buy_hold_final = (initial_capital / float(actuals[0])) * float(actuals[-1])
+    buy_hold_final = (initial_capital / float(cutoffs[0])) * float(actuals[-1])
     buy_hold_return = ((buy_hold_final - initial_capital) / initial_capital) * 100
     returns_series = np.diff(portfolio_values) / np.maximum(np.array(portfolio_values[:-1]), 1e-9)
     sharpe_ratio = (np.mean(returns_series) / np.std(returns_series)) * math.sqrt(TRADING_DAYS_PER_YEAR) if np.std(returns_series) > 0 else 0.0
@@ -654,7 +684,7 @@ def calculate_trading_returns(predictions: np.ndarray, actuals: np.ndarray, init
         "sharpe_ratio": round(float(sharpe_ratio), 2),
         "max_drawdown": round(max_drawdown, 2),
         "num_trades": int(num_trades),
-        "portfolio_values": [round(float(value), 2) for value in portfolio_values],
+        "portfolio_values": [round(float(value), 2) for value in portfolio_values[-len(actuals):]],
     }
 
 
@@ -679,7 +709,7 @@ def get_prediction_snapshot(ticker: str) -> Optional[Dict[str, Any]]:
     snapshot = {
         "recentClose": round(recent_close, 2),
         "recentPredicted": round(float(ensemble_preds[0]), 2),
-        "confidence": _confidence_from_model_breakdown(model_breakdown, recent_close),
+        "confidence": confidence_from_model_breakdown(model_breakdown, recent_close),
         "modelsUsed": list(model_breakdown.keys()),
         "predictions": [
             {"day": index + 1, "predictedClose": round(float(pred), 2), "date": future_dates[index].strftime("%Y-%m-%d")}
@@ -755,22 +785,11 @@ def _summarize_shap_explainability(
         return None
 
 
-def _build_evaluation_explainability(
-    ohlcv: pd.DataFrame,
-    ticker: str,
-    evaluation_ds: int,
-) -> Dict[str, Dict[str, Any]]:
-    long_df = _build_long_frame(ohlcv, ticker).reset_index(drop=True)
-    ml_result = _forecast_ml_models(ohlcv, model_names=ML_MODELS, horizon=PREDICTION_HORIZON, ticker=ticker)
-    feature_frame = ml_result["feature_frame"]
+def _build_evaluation_explainability(context: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     explanations: Dict[str, Dict[str, Any]] = {}
-    if feature_frame.empty:
-        return explanations
-
-    latest_index = max(0, min(len(feature_frame) - 1, int(evaluation_ds) - 2))
-    latest_features = feature_frame.iloc[[latest_index]].copy()
-
-    for model_name, model in ml_result["models"].items():
+    feature_frame = context["background"]
+    latest_features = context["latest"]
+    for model_name, model in context["models"].items():
         explainability = _summarize_shap_explainability(model_name, model, feature_frame, latest_features)
         if explainability:
             explanations[model_name] = explainability
@@ -797,6 +816,7 @@ def _prepare_cv_frames(
     test_days: int,
     retrain_frequency: int,
     max_train_rows: Optional[int],
+    explanation_context: Optional[Dict[str, Any]] = None,
 ) -> pd.DataFrame:
     long_df = _build_long_frame(ohlcv, ticker)
     if len(long_df) <= max(test_days + 30, 60):
@@ -819,8 +839,15 @@ def _prepare_cv_frames(
 
     ml_models = _build_ml_models()
     ml_fcst = _build_mlforecast(ml_models)
+
+    def capture_features(features):
+        # h=1 and one series. The final callback is the exact last scored row.
+        explanation_context["latest"] = features.copy()
+        return features
+
     ml_cv = ml_fcst.cross_validation(
         df=long_df.reset_index(drop=True),
+        before_predict_callback=capture_features if explanation_context is not None else None,
         n_windows=n_windows,
         h=1,
         step_size=1,
@@ -828,6 +855,19 @@ def _prepare_cv_frames(
         static_features=[],
         input_size=input_size,
     )
+    if explanation_context is not None:
+        # Recreate only the background from the last *refit*, which can be
+        # several sessions earlier than the last validation prediction.
+        refit = max(1, retrain_frequency)
+        last_fit = ((n_windows - 1) // refit) * refit
+        cutoff = int(ml_cv["cutoff"].iloc[last_fit])
+        train = long_df.iloc[:cutoff]
+        if input_size:
+            train = train.tail(input_size)
+        background, _ = ml_fcst.preprocess(
+            train.reset_index(drop=True), static_features=[], return_X_y=True,
+        )
+        explanation_context.update(models=ml_fcst.cv_models_[-1], background=background)
     return _merge_cv_frames(stats_cv, ml_cv)
 
 
@@ -860,8 +900,10 @@ def rolling_window_backtest(
     if ohlcv.empty or len(ohlcv) < 120:
         return None
 
+    explanation_context = {} if include_explanations else None
     merged_cv = _prepare_cv_frames(
         normalized_ticker,
+        explanation_context=explanation_context,
         ohlcv=ohlcv,
         test_days=test_days,
         retrain_frequency=retrain_frequency,
@@ -880,7 +922,10 @@ def rolling_window_backtest(
         for model_name in BENCHMARK_MODELS + ML_MODELS
         if model_name in merged_cv.columns
     }
-    ensemble_weights = _ensemble_weights_from_recent_cv(ohlcv, normalized_ticker)
+    # Freeze calibration before scoring. ds and cutoff are one-based session numbers.
+    first_cutoff = int(merged_cv["cutoff"].iloc[0])
+    prior_close = float(ohlcv["Close"].iloc[first_cutoff - 1])
+    ensemble_weights = _ensemble_weights_from_recent_cv(ohlcv.iloc[:first_cutoff], normalized_ticker)
     model_predictions["ensemble"] = _compute_weighted_ensemble(model_predictions, ensemble_weights)
 
     results = {
@@ -903,7 +948,7 @@ def rolling_window_backtest(
     }
 
     explainability = (
-        _build_evaluation_explainability(ohlcv, normalized_ticker, int(merged_cv["ds"].iloc[-1]))
+        _build_evaluation_explainability(explanation_context)
         if include_explanations
         else {}
     )
@@ -913,15 +958,14 @@ def rolling_window_backtest(
             continue
         payload = {
             "predictions": [round(float(prediction), 2) for prediction in predictions],
-            "metrics": _evaluation_metrics(actuals, predictions),
+            "metrics": _evaluation_metrics(actuals, predictions, prior_close=prior_close),
         }
         if model_name in explainability:
             payload["explainability"] = explainability[model_name]
         results["models"][model_name] = payload
 
     results["returns"] = calculate_trading_returns(
-        np.asarray(results["models"]["ensemble"]["predictions"], dtype=float),
-        actuals,
+        model_predictions["ensemble"], actuals, prior_close=prior_close,
     )
     results["best_model"] = min(
         results["models"].items(),

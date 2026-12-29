@@ -79,6 +79,221 @@ class UserStatePersistenceModeTests(unittest.TestCase):
     def _user_file(self, user_id, filename):
         return os.path.join(backend_api.USER_DATA_DIR, user_id, filename)
 
+    def _concurrency_databases(self):
+        # The optional URL points only at CI's migrated, disposable Postgres.
+        databases = [("json", ""), ("postgres", backend_api.DATABASE_URL)]
+        if os.getenv("MARKETMIND_TEST_POSTGRES_URL"):
+            databases.append(("postgres", os.environ["MARKETMIND_TEST_POSTGRES_URL"]))
+        return databases
+
+    def _smart_alert(self, prompt):
+        from unittest.mock import patch
+        with patch.object(backend_api.limiter, "enabled", False):
+            return self.client.post("/notifications/smart", headers=self._auth_headers(), json={"prompt": prompt})
+
+    def test_mm11_explicit_symbols_and_whole_word_aliases(self):
+        from unittest.mock import patch
+        with patch.object(backend_api.yf, "Ticker") as ticker:
+            ticker.return_value.fast_info = {"last_price": 200}
+            for name in ("AAPL", "Apple", "$aapl"):
+                result = self._smart_alert(f"Notify me when {name} gains 5%")
+                self.assertEqual(result.status_code, 200, result.get_json())
+                rule = result.get_json()["alert"]
+                self.assertEqual((rule["ticker"], rule["target_price"]), ("AAPL", 210))
+            self.assertEqual(self._smart_alert("Email me if Apple gains 5%").get_json()["alert"]["ticker"], "AAPL")
+            self.assertEqual(self._smart_alert("Notify me when it gains 5%").status_code, 400)
+            self.assertEqual(self._smart_alert("AAPL or TSLA gains 5%").status_code, 400)
+
+    def test_mm12_percentage_requires_a_valid_quote_and_dollars_do_not(self):
+        from unittest.mock import patch
+        with patch.object(backend_api.yf, "Ticker") as ticker:
+            for price in (None, 0, float("nan"), float("inf")):
+                ticker.return_value.fast_info = {"last_price": price}
+                ticker.return_value.info = {}
+                self.assertEqual(self._smart_alert("Tell me when TSLA drops 5%").status_code, 503)
+            ticker.return_value.info = {"regularMarketPrice": 200}
+            self.assertEqual(self._smart_alert("TSLA drops 5 %").get_json()["alert"]["target_price"], 190)
+            self.assertEqual(self._smart_alert("TSLA -0.5%").get_json()["alert"]["target_price"], 199)
+            self.assertEqual(self._smart_alert("TSLA drops some percent").status_code, 400)
+            ticker.side_effect = RuntimeError("offline")
+            self.assertEqual(self._smart_alert("TSLA drops 5%").status_code, 503)
+            self.assertEqual(self._smart_alert("TSLA below $125").status_code, 200)
+        saved = backend_api.load_notifications("user_a")
+        self.assertEqual([r["target_price"] for r in saved["active"]], [190, 199, 125])
+
+    def test_mm09_sell_uses_directory_then_exact_id_for_a_held_contract(self):
+        from unittest.mock import Mock, patch
+        import prediction_markets_fetcher as markets
+
+        order = {"market_id": "held", "outcome": "Yes", "contracts": 1, "exchange": "limitless"}
+        quote = {"id": "held", "question": "Held?", "is_open": True, "prices": {"Yes": 0.50}}
+        directory = [quote]
+        headers = self._auth_headers()
+        sdk = Mock()
+        sdk.return_value.fetch_market.return_value = Mock(
+            id="held", is_open=True, question="Held?", prices={"Yes": 0.80}, close_time=None,
+        )
+        with patch.object(backend_api.limiter, "enabled", False), \
+                patch.object(markets, "fetch_markets", side_effect=lambda ex, size: directory[:size]), \
+                patch.dict(markets.EXCHANGE_CLASSES, {"limitless": sdk}):
+            buy = self.client.post("/prediction-markets/buy", headers=headers, json={**order, "contracts": 2})
+            self.assertEqual(buy.status_code, 200, buy.get_json())
+            directory[:0] = [{"id": str(i)} for i in range(50)]
+            quote["prices"]["Yes"] = 0.60
+            sell = self.client.post("/prediction-markets/sell", headers=headers, json=order)
+            self.assertEqual(sell.status_code, 200, sell.get_json())
+            sdk.assert_not_called()
+            directory.clear()
+            sell = self.client.post("/prediction-markets/sell", headers=headers, json=order)
+            self.assertEqual(sell.status_code, 200, sell.get_json())
+            sdk.return_value.fetch_market.assert_called_once_with("held")
+            state = backend_api.load_prediction_portfolio("user_a")
+            self.assertEqual(state["positions"], {})
+            self.assertAlmostEqual(state["cash"], 10000.40)
+
+    def test_mm02_simultaneous_orders_cannot_spend_the_same_cash(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from unittest.mock import patch
+        import uuid
+
+        for mode, url in self._concurrency_databases():
+            with self.subTest(mode=mode, database=url.split(":")[0]):
+                self._set_mode(mode)
+                backend_api.DATABASE_URL = url
+                user = "parallel_" + uuid.uuid4().hex
+                backend_api.load_prediction_portfolio(user)
+                ready = Barrier(2, timeout=10)
+
+                def quote(market, exchange):
+                    ready.wait()
+                    return {"id": market, "question": market, "is_open": True, "prices": {"Yes": 0.5}}
+
+                def buy(market):
+                    client = backend_api.app.test_client()
+                    return client.post("/prediction-markets/buy", headers=self._auth_headers(user),
+                                       json={"market_id": market, "outcome": "Yes", "contracts": 15000})
+
+                with patch.object(backend_api, "pm_get_market", quote), \
+                        patch.object(backend_api.limiter, "enabled", False), \
+                        ThreadPoolExecutor(max_workers=2) as pool:
+                    results = list(pool.map(buy, ["A", "B"]))
+                self.assertEqual(sorted(r.status_code for r in results), [200, 400],
+                                 [r.get_json() for r in results])
+                state = backend_api.load_prediction_portfolio(user)
+                self.assertEqual(state["cash"], 2500)
+                self.assertEqual(len(state["trade_history"]), 1)
+                self.assertEqual(len(state["positions"]), 1)
+
+    def test_mm02_interleaved_prediction_orders_commit_once_and_never_oversell(self):
+        from unittest.mock import patch
+
+        limiter = patch.object(backend_api.limiter, "enabled", False)
+        limiter.start()
+        self.addCleanup(limiter.stop)
+        for mode in ("json", "postgres", "dual"):
+            with self.subTest(mode=mode):
+                self._set_mode(mode)
+                user_id = "orders_" + mode
+                other = backend_api.app.test_client()
+                nested = []
+
+                def order(client, market, side="buy"):
+                    return client.post("/prediction-markets/" + side, headers=self._auth_headers(user_id),
+                                       json={"market_id": market, "outcome": "Yes", "contracts": 10})
+
+                def quote(market, exchange):
+                    if not nested:
+                        nested.append(None)
+                        nested[0] = order(other, "B")
+                    return {"id": market, "question": market, "is_open": True, "prices": {"Yes": 0.5}}
+
+                with patch.object(backend_api, "pm_get_market", quote):
+                    self.assertEqual(order(self.client, "A").status_code, 200)
+                    self.assertEqual(nested[0].status_code, 200)
+                    state = backend_api.load_prediction_portfolio(user_id)
+                    self.assertEqual(state["cash"], 9990)
+                    self.assertEqual(set(state["positions"]), {"A::Yes", "B::Yes"})
+                    self.assertEqual(len(state["trade_history"]), 2)
+
+                    def quote_while_selling(market, exchange):
+                        with patch.object(backend_api, "pm_get_market", quote):
+                            nested.append(order(other, "A", "sell"))
+                        return quote(market, exchange)
+
+                    with patch.object(backend_api, "pm_get_market", quote_while_selling):
+                        self.assertEqual(order(self.client, "A", "sell").status_code, 400)
+                    self.assertEqual(nested[-1].status_code, 200)
+                    state = backend_api.load_prediction_portfolio(user_id)
+                    self.assertEqual(state["cash"], 9995)
+                    self.assertEqual(set(state["positions"]), {"B::Yes"})
+                    self.assertEqual(len(state["trade_history"]), 3)
+                    if mode == "dual":
+                        self.assertEqual(backend_api._load_prediction_portfolio_json(user_id)["cash"], 9995)
+
+    def test_mm03_simultaneous_workers_move_a_rule_only_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from unittest.mock import patch
+        import pandas as pd
+        import uuid
+
+        for mode, url in self._concurrency_databases():
+            with self.subTest(mode=mode, database=url.split(":")[0]):
+                self._set_mode(mode)
+                backend_api.DATABASE_URL = url
+                user = "alert_" + uuid.uuid4().hex
+                rule = {"id": str(uuid.uuid4()), "ticker": "AAA", "condition": "above", "target_price": 100}
+                backend_api.update_notifications(user, lambda state: state["active"].append(rule))
+                ready = Barrier(2, timeout=10)
+
+                def prices(*args, **kwargs):
+                    ready.wait()
+                    return pd.DataFrame({"Close": [101.]})
+
+                with patch.object(backend_api.yf, "download", prices), ThreadPoolExecutor(max_workers=2) as pool:
+                    list(pool.map(backend_api._check_alerts_for_user, [user, user]))
+                state = backend_api.load_notifications(user)
+                self.assertEqual(state["active"], [])
+                self.assertEqual([item["alert_rule_id"] for item in state["triggered"]], [rule["id"]])
+
+    def test_mm03_worker_preserves_new_rules_and_respects_deletions(self):
+        import pandas as pd
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        limiter = patch.object(backend_api.limiter, "enabled", False)
+        limiter.start()
+        self.addCleanup(limiter.stop)
+        for mode in ("json", "postgres", "dual"):
+            with self.subTest(mode=mode):
+                self._set_mode(mode)
+                user_id = "alerts_" + mode
+                headers = self._auth_headers(user_id)
+                responses = []
+
+                def add(ticker):
+                    return self.client.post("/notifications", headers=headers,
+                                            json={"ticker": ticker, "condition": "above", "target_price": 100})
+
+                def prices(*args, **kwargs):
+                    responses.append(add("BBB").status_code)
+                    responses.append(self.client.delete("/notifications/" + cancelled, headers=headers).status_code)
+                    return pd.DataFrame({("Close", "AAA"): [101.], ("Close", "CCC"): [102.]})
+
+                with patch.object(backend_api.yf, "Ticker", return_value=SimpleNamespace(info={"regularMarketPrice": 99})), \
+                     patch.object(backend_api.yf, "download", prices):
+                    self.assertEqual(add("AAA").status_code, 201)
+                    cancelled = add("CCC").get_json()["id"]
+                    backend_api._check_alerts_for_user(user_id)
+                self.assertEqual(responses, [201, 200])
+                state = backend_api.load_notifications(user_id)
+                self.assertEqual([r["ticker"] for r in state["active"]], ["BBB"])
+                self.assertEqual(len(state["triggered"]), 1)
+                self.assertIn("AAA", state["triggered"][0]["message"])
+                if mode == "dual":
+                    self.assertEqual(backend_api._load_notifications_json(user_id), state)
+
     def test_postgres_mode_routes_use_sql_storage_without_json_writes(self):
         self._set_mode("postgres")
 

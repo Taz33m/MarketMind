@@ -448,6 +448,27 @@ def session_scope(database_url: str) -> Iterator[Session]:
         session.close()
 
 
+@contextmanager
+def user_write_session(database_url: str, user_id: str) -> Iterator[Session]:
+    """Serialize account mutations, including the very first order for a user.
+
+    The upsert acquires the PostgreSQL user row lock or SQLite writer lock
+    before reading any balances or rules. Release it only at commit/rollback.
+    """
+    if _is_sqlite_url(database_url):
+        from sqlalchemy.dialects.sqlite import insert
+    else:
+        from sqlalchemy.dialects.postgresql import insert
+
+    with session_scope(database_url) as session:
+        now = utcnow()
+        stmt = insert(AppUser).values(clerk_user_id=user_id, created_at=now, last_seen_at=now)
+        session.execute(stmt.on_conflict_do_update(
+            index_elements=[AppUser.clerk_user_id], set_={"last_seen_at": now},
+        ))
+        yield session
+
+
 def _coerce_datetime(value: Any) -> datetime:
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
@@ -588,18 +609,32 @@ def load_notifications(session: Session, clerk_user_id: str) -> Dict[str, List[D
     return {"active": active, "triggered": triggered}
 
 
+def _notification_changes(session, user_id, model, before, after):
+    old = {item["id"]: item for item in before}
+    new = {item["id"]: item for item in after}
+    changed_ids = [uuid.UUID(key) for key in old if old[key] != new.get(key)]
+    if changed_ids:
+        session.execute(delete(model).where(model.clerk_user_id == user_id, model.id.in_(changed_ids)))
+    return [item for key, item in new.items() if item != old.get(key)]
+
+
 def save_notifications(
     session: Session,
     clerk_user_id: str,
     notifications: Dict[str, Any],
+    *,
+    previous: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, List[Dict[str, Any]]]:
     touch_app_user(session, clerk_user_id)
-    session.execute(delete(AlertRule).where(AlertRule.clerk_user_id == clerk_user_id))
-    session.execute(delete(TriggeredAlert).where(TriggeredAlert.clerk_user_id == clerk_user_id))
-    session.flush()
-
     active = notifications.get("active", []) or []
     triggered = notifications.get("triggered", []) or []
+    if previous is None:
+        session.execute(delete(AlertRule).where(AlertRule.clerk_user_id == clerk_user_id))
+        session.execute(delete(TriggeredAlert).where(TriggeredAlert.clerk_user_id == clerk_user_id))
+    else:
+        active = _notification_changes(session, clerk_user_id, AlertRule, previous["active"], active)
+        triggered = _notification_changes(session, clerk_user_id, TriggeredAlert, previous["triggered"], triggered)
+    session.flush()
 
     for alert in active:
         alert_id = _coerce_scoped_uuid(f"alert_rule:{clerk_user_id}", alert.get("id") or uuid.uuid4())
@@ -1050,7 +1085,9 @@ def execute_paper_trade_transaction(
         ) from exc
 
 
-def load_prediction_portfolio(session: Session, clerk_user_id: str) -> Dict[str, Any]:
+def load_prediction_portfolio(
+    session: Session, clerk_user_id: str, *, include_history: bool = True,
+) -> Dict[str, Any]:
     touch_app_user(session, clerk_user_id)
     portfolio = session.get(PredictionPortfolio, clerk_user_id)
     positions = session.scalars(
@@ -1062,7 +1099,7 @@ def load_prediction_portfolio(session: Session, clerk_user_id: str) -> Dict[str,
         select(PredictionMarketTrade)
         .where(PredictionMarketTrade.clerk_user_id == clerk_user_id)
         .order_by(PredictionMarketTrade.occurred_at.asc())
-    ).all()
+    ).all() if include_history else []
 
     return {
         "cash": _as_float(portfolio.cash) if portfolio else 10000.0,
@@ -1083,6 +1120,7 @@ def load_prediction_portfolio(session: Session, clerk_user_id: str) -> Dict[str,
                 "id": str(row.id),
                 "type": row.action,
                 "market_id": row.market_id,
+                "exchange": row.exchange,
                 "question": row.question,
                 "outcome": row.outcome,
                 "contracts": _as_float(row.contracts),
@@ -1100,6 +1138,8 @@ def save_prediction_portfolio(
     session: Session,
     clerk_user_id: str,
     portfolio: Dict[str, Any],
+    *,
+    append_trade: bool = False,
 ) -> Dict[str, Any]:
     touch_app_user(session, clerk_user_id)
     row = session.get(PredictionPortfolio, clerk_user_id)
@@ -1117,15 +1157,34 @@ def save_prediction_portfolio(
         row.starting_cash = portfolio.get("starting_cash", 10000.0)
         row.updated_at = now
 
-    session.execute(
-        delete(PredictionMarketPosition).where(PredictionMarketPosition.clerk_user_id == clerk_user_id)
-    )
-    session.execute(
-        delete(PredictionMarketTrade).where(PredictionMarketTrade.clerk_user_id == clerk_user_id)
-    )
-    session.flush()
+    positions = portfolio.get("positions") or {}
+    trades = portfolio.get("trade_history") or []
+    if append_trade:
+        # Append just this fill. Never rewrite prior trades or unrelated holdings.
+        trade = trades[-1]
+        key = (clerk_user_id, trade["market_id"], trade["outcome"])
+        position = session.get(PredictionMarketPosition, key)
+        updated = positions.get(f"{trade['market_id']}::{trade['outcome']}")
+        if position is not None:
+            if updated is None:
+                session.delete(position)
+            else:
+                position.contracts = updated["contracts"]
+                position.avg_cost = updated["avg_cost"]
+                position.updated_at = now
+        positions_to_insert = [updated] if position is None and updated else []
+        trades = [trade]
+    else:
+        session.execute(
+            delete(PredictionMarketPosition).where(PredictionMarketPosition.clerk_user_id == clerk_user_id)
+        )
+        session.execute(
+            delete(PredictionMarketTrade).where(PredictionMarketTrade.clerk_user_id == clerk_user_id)
+        )
+        session.flush()
+        positions_to_insert = positions.values()
 
-    for pos in (portfolio.get("positions", {}) or {}).values():
+    for pos in positions_to_insert:
         session.add(
             PredictionMarketPosition(
                 clerk_user_id=clerk_user_id,
@@ -1139,7 +1198,7 @@ def save_prediction_portfolio(
             )
         )
 
-    for trade in (portfolio.get("trade_history", []) or []):
+    for trade in trades:
         session.add(
             PredictionMarketTrade(
                 id=_coerce_scoped_uuid(
@@ -1160,6 +1219,9 @@ def save_prediction_portfolio(
             )
         )
 
+    if append_trade:
+        session.flush()
+        return portfolio
     return load_prediction_portfolio(session, clerk_user_id)
 
 

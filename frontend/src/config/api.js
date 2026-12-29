@@ -57,6 +57,7 @@ export const API_ENDPOINTS = {
         : `${API_BASE_URL}/api/news`,
     
     // Predictions
+    PREDICTION_MODELS: `${API_BASE_URL}/predict/models`,
     PREDICT: (model, ticker) => `${API_BASE_URL}/predict/${model}/${ticker}`,
     PREDICT_ENSEMBLE: (ticker) => `${API_BASE_URL}/predict/ensemble/${ticker}`,
     EVALUATE: (ticker, params = {}) => {

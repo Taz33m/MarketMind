@@ -58,6 +58,8 @@ jobs:
           DATABASE_URL: postgresql+psycopg://marketmind_ci:marketmind_ci@localhost:5432/marketmind_ci
 
       - name: Run deterministic backend checks
+        env:
+          MARKETMIND_TEST_POSTGRES_URL: postgresql+psycopg://marketmind_ci:marketmind_ci@localhost:5432/marketmind_ci
         run: |
           bash backend/run_deterministic_backend_checks.sh
 
@@ -66,3 +68,6 @@ jobs:
 
       - name: Smoke-test production image imports
         run: docker run --rm --entrypoint python marketmind-backend:ci -c "from api import app; assert app is not None"
+
+      - name: Exercise the production image with offline model fits
+        run: docker run --rm --network none --entrypoint python marketmind-backend:ci -m unittest discover -s tests -p test_forecast_regressions.py

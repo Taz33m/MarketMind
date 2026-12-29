@@ -36,7 +36,7 @@ except ImportError:
 # --- Imports ---
 from news_fetcher import get_general_news
 # Base ML predictors come from prediction_service (single source of truth);
-# the deep-learning models (LSTM/Transformer) and the extended ensemble live in
+# the deep-learning models (LSTM/Transformer) and ensemble wrapper live in
 # models.py, layered on top of prediction_service.
 from prediction_service import (
     create_dataset,
@@ -816,6 +816,22 @@ def save_prediction_portfolio(portfolio, user_id=None):
     )
 
 
+def update_prediction_portfolio(user_id, change, *, reset=False):
+    mirror = _json_mirror_enabled()
+
+    def update_db(session, uid, apply):
+        state = load_prediction_portfolio_db(session, uid, include_history=mirror)
+        result = apply(state)
+        return result, save_prediction_portfolio_db(session, uid, state, append_trade=not reset)
+
+    return api_state_helpers.mutate_user_state(
+        user_id, change, sql_enabled=_sql_persistence_enabled(), mirror_enabled=mirror,
+        database_url=DATABASE_URL, json_path=_prediction_portfolio_file,
+        load_json_fn=_load_prediction_portfolio_json, save_json_fn=_save_prediction_portfolio_json,
+        update_db_fn=update_db,
+    )
+
+
 def _load_portfolio_json(user_id=None):
     return api_state_helpers.load_portfolio_json(
         user_id,
@@ -944,6 +960,23 @@ def save_notifications(notifications, user_id=None):
         save_notifications_db_fn=save_notifications_db,
         json_mirror_enabled=_json_mirror_enabled(),
         save_notifications_json_fn=_save_notifications_json,
+    )
+
+
+def update_notifications(user_id, change):
+    from copy import deepcopy
+
+    def update_db(session, uid, apply):
+        previous = load_notifications_db(session, uid)
+        state = deepcopy(previous)
+        result = apply(state)
+        return result, save_notifications_db(session, uid, state, previous=previous)
+
+    return api_state_helpers.mutate_user_state(
+        user_id, change, sql_enabled=_sql_persistence_enabled(), mirror_enabled=_json_mirror_enabled(),
+        database_url=DATABASE_URL, json_path=_notifications_file,
+        load_json_fn=_load_notifications_json, save_json_fn=_save_notifications_json,
+        update_db_fn=update_db,
     )
 
 
@@ -1573,11 +1606,21 @@ def get_option_suggestion(ticker):
 
 
 # --- ML Endpoints ---
+@api_bp.route('/predict/models')
+@require_auth
+@require_capability(authz.Capabilities.PREDICTIONS_RUN)
+@limiter.limit(RateLimits.LIGHT)
+def prediction_models():
+    return jsonify({"optionalModels": prediction_service.optional_model_availability()})
+
+
 @api_bp.route('/predict/<string:model>/<string:ticker>')
 @require_auth
 @require_capability(authz.Capabilities.PREDICTIONS_RUN)
 @limiter.limit(RateLimits.HEAVY)
 def predict_stock(model, ticker):
+    if not prediction_service.optional_model_availability().get(model, True):
+        return jsonify({"error": f"{model} is unavailable on this server."}), 503
     response = market_data_handlers.predict_stock_handler(
         model,
         ticker,
@@ -1803,7 +1846,7 @@ def handle_notifications():
         request_obj=request,
         get_current_user_id_fn=get_current_user_id,
         load_notifications_fn=load_notifications,
-        save_notifications_fn=save_notifications,
+        update_notifications_fn=update_notifications,
         yf_module=yf,
     )
 
@@ -1817,7 +1860,7 @@ def create_smart_alert():
         request_obj=request,
         get_current_user_id_fn=get_current_user_id,
         load_notifications_fn=load_notifications,
-        save_notifications_fn=save_notifications,
+        update_notifications_fn=update_notifications,
         yf_module=yf,
     )
 
@@ -1829,8 +1872,7 @@ def delete_notification(alert_id):
     return notification_handlers.delete_notification_handler(
         alert_id,
         get_current_user_id_fn=get_current_user_id,
-        load_notifications_fn=load_notifications,
-        save_notifications_fn=save_notifications,
+        update_notifications_fn=update_notifications,
     )
 
 
@@ -1845,7 +1887,7 @@ def get_triggered_notifications():
         request_obj=request,
         get_current_user_id_fn=get_current_user_id,
         load_notifications_fn=load_notifications,
-        save_notifications_fn=save_notifications,
+        update_notifications_fn=update_notifications,
     )
 
 
@@ -1856,8 +1898,7 @@ def delete_triggered_notification(alert_id):
     return notification_handlers.delete_triggered_notification_handler(
         alert_id,
         get_current_user_id_fn=get_current_user_id,
-        load_notifications_fn=load_notifications,
-        save_notifications_fn=save_notifications,
+        update_notifications_fn=update_notifications,
     )
 
 
@@ -1869,7 +1910,7 @@ def _check_alerts_for_user(user_id):
     return api_scheduler_helpers.check_alerts_for_user(
         user_id,
         load_notifications_fn=load_notifications,
-        save_notifications_fn=save_notifications,
+        update_notifications_fn=update_notifications,
         yf_module=yf,
     )
 
@@ -2038,12 +2079,12 @@ def get_prediction_portfolio():
 @limiter.limit(RateLimits.WRITE)
 @validate_json_payload(PredictionMarketTradePayload)
 def buy_prediction_contract():
-    return prediction_markets_handlers.buy_prediction_contract_handler(
+    return prediction_markets_handlers.trade_prediction_contract_handler(
+        "BUY",
         request_obj=request,
         get_current_user_id_fn=get_current_user_id,
-        load_prediction_portfolio_fn=load_prediction_portfolio,
         pm_get_market_fn=pm_get_market,
-        save_prediction_portfolio_fn=save_prediction_portfolio,
+        update_portfolio_fn=update_prediction_portfolio,
         log_api_error_fn=log_api_error,
     )
 
@@ -2054,12 +2095,12 @@ def buy_prediction_contract():
 @limiter.limit(RateLimits.WRITE)
 @validate_json_payload(PredictionMarketTradePayload)
 def sell_prediction_contract():
-    return prediction_markets_handlers.sell_prediction_contract_handler(
+    return prediction_markets_handlers.trade_prediction_contract_handler(
+        "SELL",
         request_obj=request,
         get_current_user_id_fn=get_current_user_id,
-        load_prediction_portfolio_fn=load_prediction_portfolio,
         pm_get_market_fn=pm_get_market,
-        save_prediction_portfolio_fn=save_prediction_portfolio,
+        update_portfolio_fn=update_prediction_portfolio,
         log_api_error_fn=log_api_error,
     )
 
@@ -2082,7 +2123,7 @@ def get_prediction_trade_history():
 def reset_prediction_portfolio():
     return prediction_markets_handlers.reset_prediction_portfolio_handler(
         get_current_user_id_fn=get_current_user_id,
-        save_prediction_portfolio_fn=save_prediction_portfolio,
+        update_portfolio_fn=update_prediction_portfolio,
     )
 
 

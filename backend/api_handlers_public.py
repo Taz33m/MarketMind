@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import yfinance as yf
 import pandas as pd
-import numpy as np
 from datetime import datetime
 import math
 import time
@@ -470,7 +469,6 @@ def ensemble_prediction_handler(
     live_ensemble_signal_components_fn,
     logger=logging.getLogger("marketmind_api"),
     pd_module=pd,
-    np_module=np,
 ):
     def producer():
         raw_payload, status_code = unwrap_handler_result(
@@ -483,7 +481,6 @@ def ensemble_prediction_handler(
                 jsonify_fn=lambda payload: payload,
                 logger=logger,
                 pd_module=pd_module,
-                np_module=np_module,
             )
         )
         if status_code == 404:
@@ -1033,6 +1030,17 @@ def option_suggestion_handler(
     )
 
 
+def _conversion_response(raw_payload, source_key):
+    """Expose the v2 rate alongside provider metadata used by existing callers."""
+    payload = dict(raw_payload or {})
+    source = payload.get("from") or (payload.get(source_key) or {}).get("code")
+    target = payload.get("to") or (payload.get("to_currency") or {}).get("code")
+    rate = payload.get("rate", payload.get("exchange_rate"))
+    if not source or not target or not isinstance(rate, (int, float)) or not math.isfinite(rate):
+        raise PublicApiError(503, "upstream_unavailable", "Incomplete exchange rate.")
+    return {**payload, "from": source, "to": target, "rate": float(rate)}
+
+
 def forex_convert_public_handler(
     *,
     request_obj,
@@ -1056,7 +1064,7 @@ def forex_convert_public_handler(
             raise PublicApiError(404, "not_found", "Exchange rate not found.")
         if status_code >= 500:
             raise PublicApiError(503, "upstream_unavailable", "Forex conversion is temporarily unavailable.")
-        return (dict(raw_payload or {}), 200)
+        return _conversion_response(raw_payload, "from_currency"), 200
 
     return _cached_json_payload(
         cache_backend=cache_backend,
@@ -1118,7 +1126,7 @@ def crypto_convert_public_handler(
             raise PublicApiError(404, "not_found", "Crypto exchange rate not found.")
         if status_code >= 500:
             raise PublicApiError(503, "upstream_unavailable", "Crypto conversion is temporarily unavailable.")
-        return (dict(raw_payload or {}), 200)
+        return _conversion_response(raw_payload, "from_crypto"), 200
 
     return _cached_json_payload(
         cache_backend=cache_backend,
@@ -1211,7 +1219,14 @@ def commodity_price_public_handler(
             raise PublicApiError(404, "not_found", f"Commodity '{commodity}' is invalid or unavailable.")
         if status_code >= 500:
             raise PublicApiError(503, "upstream_unavailable", "Commodity price is temporarily unavailable.")
-        return (dict(raw_payload or {}), 200)
+        payload = dict(raw_payload or {})
+        payload.setdefault("commodity", payload.get("code") or commodity)
+        payload.setdefault("period", request_obj.args.get("period", "5d"))
+        if "points" not in payload:
+            payload["points"] = [
+                {"date": row["date"], "close": row["value"]} for row in payload.get("history", [])
+            ]
+        return payload, 200
 
     return _cached_json_payload(
         cache_backend=cache_backend,

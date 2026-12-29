@@ -375,11 +375,24 @@ def search_markets(query: str, exchange: str = DEFAULT_EXCHANGE, limit: int = DE
 
 
 def get_market_by_id(market_id: str, exchange: str = DEFAULT_EXCHANGE, limit: int = DEFAULT_LIMIT) -> Optional[dict]:
-    """Find a single market by its ID from the cached/fetched list."""
-    all_markets = fetch_markets(exchange, limit)
-    for m in all_markets:
-        if m["id"] == market_id:
-            return m
+    """A held market can leave the directory's first page while still trading."""
+    exchange = exchange.lower()
+    market_id = str(market_id)
+    for page_size in dict.fromkeys((limit, max(limit, 200))):
+        for market in fetch_markets(exchange, page_size):
+            if str(market["id"]) == market_id:
+                return market
+
+    exchange_cls = EXCHANGE_CLASSES.get(exchange)
+    if exchange_cls is None:
+        return None
+    try:
+        market = exchange_cls({"timeout": 30}).fetch_market(market_id)
+        if market and str(market.id) == market_id:
+            return _serialize_market(market)
+    except Exception:
+        # The listing and per-ID endpoints can be unavailable independently.
+        return None
     return None
 
 

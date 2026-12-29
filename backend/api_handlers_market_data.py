@@ -5,11 +5,11 @@ import math
 from flask import jsonify
 import yfinance as yf
 import pandas as pd
-import numpy as np
 import requests
 import logging
 
 import sentiment_service
+from prediction_service import confidence_from_model_breakdown
 from http_policy import DEFAULT_HTTP_TIMEOUT, ensure_success
 
 
@@ -482,7 +482,6 @@ def predict_ensemble_handler(
     jsonify_fn=jsonify,
     logger=logging.getLogger("marketmind_api"),
     pd_module=pd,
-    np_module=np,
 ):
     try:
         sanitized_ticker = ticker.split(":")[0]
@@ -502,11 +501,7 @@ def predict_ensemble_handler(
         if not future_dates:
             future_dates = [recent_date + pd_module.Timedelta(days=i + 1) for i in range(len(ensemble_preds))]
 
-        confidence = (
-            round(95.0 - (np_module.std(list(individual_preds.values())) * 2), 1)
-            if len(individual_preds) > 1
-            else 85.0
-        )
+        confidence = confidence_from_model_breakdown(individual_preds, recent_close)
 
         response = {
             "symbol": info.get("symbol", ticker.upper()),

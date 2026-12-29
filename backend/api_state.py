@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 
 import logging
@@ -228,6 +228,28 @@ def save_prediction_portfolio_json(portfolio, user_id=None, *, get_prediction_po
 # watchlist) loads/saves with the identical mode logic. These two helpers hold
 # that logic once; the per-domain functions below are thin bindings that keep
 # their existing public signatures so callers (api.py) are unaffected.
+
+def mutate_user_state(
+    user_id, change, *, sql_enabled, mirror_enabled, database_url, json_path,
+    load_json_fn, save_json_fn, update_db_fn,
+):
+    """Run a short read/modify/write after external requests have completed."""
+    from user_state_store import user_write_session
+
+    # A separate outer lock covers both existing individually locked JSON I/O
+    # calls. In dual mode it also keeps mirror writes in commit order.
+    lock = _json_file_lock(json_path(user_id) + ".mutation") if not sql_enabled or mirror_enabled else nullcontext()
+    with lock:
+        if sql_enabled:
+            with user_write_session(database_url, user_id) as session:
+                result, state = update_db_fn(session, user_id, change)
+        else:
+            state = load_json_fn(user_id)
+            result = change(state)
+        if not sql_enabled or mirror_enabled:
+            save_json_fn(state, user_id)
+        return result
+
 
 def _dispatch_load(
     user_id,

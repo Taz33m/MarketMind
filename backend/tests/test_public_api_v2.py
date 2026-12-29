@@ -819,6 +819,46 @@ class PublicApiV2Tests(unittest.TestCase):
         self.assertEqual(len(payload["puts"]), 1)
         self.assertEqual(response.headers["X-Cache"], "MISS")
 
+    def test_mm20_sdk_contracts_include_real_provider_transformations(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import pandas as pd
+        import commodities_fetcher
+        import crypto_fetcher
+        import forex_fetcher
+
+        def rate_response(url, params, **kwargs):
+            fields = {
+                "1. From_Currency Code": params["from_currency"], "2. From_Currency Name": "Source",
+                "3. To_Currency Code": params["to_currency"], "4. To_Currency Name": "Destination",
+                "5. Exchange Rate": "1.25", "6. Last Refreshed": "2025-01-02", "7. Time Zone": "UTC",
+                "8. Bid Price": "1.24", "9. Ask Price": "1.26",
+            }
+            return SimpleNamespace(raise_for_status=lambda: None,
+                                   json=lambda: {"Realtime Currency Exchange Rate": fields})
+
+        backend_api.get_exchange_rate = forex_fetcher.get_exchange_rate
+        backend_api.get_crypto_exchange_rate = crypto_fetcher.get_crypto_exchange_rate
+        backend_api.get_commodity_price = commodities_fetcher.get_commodity_price
+        with patch("requests.get", rate_response):
+            for kind, source, target in [("forex", "USD", "EUR"), ("crypto", "BTC", "USD")]:
+                res = self.client.get(f"/api/public/v2/{kind}/convert", headers=self._public_headers())
+                self.assertEqual(res.status_code, 200, res.get_json())
+                value = res.get_json()
+                self.assertEqual((value["from"], value["to"], value["rate"]), (source, target, 1.25))
+                self.assertEqual(value["exchange_rate"], value["rate"])
+
+        with patch.object(commodities_fetcher.yf, "Ticker") as provider:
+            provider.return_value.history.return_value = pd.DataFrame(
+                {"Close": [1., 2.]}, index=pd.date_range("2025-01-02", periods=2),
+            )
+            response = self.client.get("/api/public/v2/commodities/price/GC=F?period=1mo", headers=self._public_headers())
+            self.assertEqual(response.status_code, 200, response.get_json())
+            series = response.get_json()
+            self.assertEqual((series["commodity"], series["period"]), ("GC=F", "1mo"))
+            self.assertEqual(series["points"][-1], {"date": "2025-01-03", "close": 2.})
+            self.assertEqual(series["history"][-1]["value"], 2.)
+
     def test_public_v2_reference_data_contracts(self):
         forex_response = self.client.get(
             "/api/public/v2/forex/convert?from=usd&to=eur",

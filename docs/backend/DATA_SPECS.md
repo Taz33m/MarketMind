@@ -40,7 +40,7 @@ This document defines the exact data requirements for professional backtesting a
 - ✅ Volume data present (no zeros)
 - ✅ Chronological order
 - ✅ No duplicate dates
-- ✅ Remove outliers (>3 standard deviations)
+- ✅ Flag moves beyond three rolling standard deviations while retaining observed sessions
 - ✅ Handle market gaps (weekends, holidays)
 
 ---
@@ -48,7 +48,7 @@ This document defines the exact data requirements for professional backtesting a
 ## 2. Feature Engineering (Versioned Feature Spec)
 
 ### Feature Spec Version
-`prediction-stack-v2`
+`prediction-stack-v3`
 
 The upgraded stack no longer relies on an "always 42 features" rule. Instead it uses a versioned forecasting feature specification orchestrated through `MLForecast`, with the exact realized feature columns depending on the active lag/rolling transforms.
 
@@ -192,6 +192,19 @@ The live production ensemble is a weighted average of:
 - `linear_regression`
 - `random_forest`
 - `xgboost`
+- `gradient_boosting`
+- `lightgbm` (optional)
+- `catboost` (optional)
+
+The default installation omits LightGBM and CatBoost pending patched releases of LightGBM
+and Pillow, a transitive dependency of CatBoost. For deployments with separately managed
+providers, verify NumPy compatibility with the offline forecast regression suite. In particular,
+CatBoost 1.2.5 is incompatible with the pinned NumPy 2 stack. The API advertises importable
+optional providers at `GET /predict/models` and returns HTTP 503 for an unavailable provider.
+
+The ensemble uses available validated components. LSTM and Transformer have independent forecast routes.
+Volume ratios use the preceding session. Future sessions carry the latest observed ratios forward.
+Backtests freeze weights at the first cutoff, before the scored period.
 
 Weights are derived from recent rolling validation error using inverse-error normalization, with equal-weight fallback when validation is unavailable.
 
@@ -218,6 +231,10 @@ Win Rate             = % of profitable trades
 ```
 
 ### Directional Accuracy
+Each one-session forecast and realized move uses the preceding observed close as its baseline.
+The first forecast uses the last training close. A flat move is a separate direction.
+Trading signals and the buy-and-hold benchmark start at that same cutoff.
+
 ```python
 Correct Direction    = % of times predicted up/down correctly
 Correct Ups          = True positives

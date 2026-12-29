@@ -58,12 +58,14 @@ fi
   backend.tests.test_deliverables_api \
   backend.tests.test_exchange_session_routes \
   backend.tests.test_exchange_session_service \
+  backend.tests.test_forecast_regressions \
   backend.tests.test_http_policy \
   backend.tests.test_import_is_ml_free \
   backend.tests.test_macro_overview_handler \
   backend.tests.test_marketmind_ai_api \
   backend.tests.test_maintainability_units \
   backend.tests.test_paper_trading_security \
+  backend.tests.test_paper_regressions \
   backend.tests.test_paper_trade_transactions \
   backend.tests.test_portfolio_optimization_route \
   backend.tests.test_portfolio_optimization_service \

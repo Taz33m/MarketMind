@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import NewsPage from './NewsPage';
 import { API_ENDPOINTS, apiRequest } from '../config/api';
 
@@ -12,6 +12,19 @@ vi.mock('../config/api', () => ({
 describe('NewsPage', () => {
     afterEach(() => {
         vi.clearAllMocks();
+    });
+
+    test('MM-21 an old general feed cannot replace the selected Crypto category', async () => {
+        let finishOld;
+        apiRequest.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }))
+            .mockResolvedValueOnce([{ title: 'Crypto result' }]);
+        render(<NewsPage />);
+        fireEvent.click(screen.getByRole('button', { name: 'Crypto' }));
+        expect(await screen.findByText('Crypto result')).toBeInTheDocument();
+        await act(async () => { finishOld([{ title: 'Stale general result' }]); });
+        expect(screen.getByRole('button', { name: 'Crypto' })).toHaveClass('ui-button-primary');
+        expect(screen.queryByText('Stale general result')).toBeNull();
+        expect(screen.getByText('Crypto result')).toBeInTheDocument();
     });
 
     test('falls back to "Recent" when a news search result has no valid publish time', async () => {

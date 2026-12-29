@@ -43,7 +43,7 @@ const ModelComparisonCard = ({ modelBreakdown, modelsUsed, confidence }) => {
                     <div className="text-3xl font-bold text-mm-accent-primary">
                         {confidence}%
                     </div>
-                    <p className="text-xs text-mm-text-tertiary">Confidence</p>
+                    <p className="text-xs text-mm-text-tertiary">Model agreement (estimate)</p>
                 </div>
             </div>
 

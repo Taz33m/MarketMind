@@ -239,9 +239,9 @@ def _build_prediction_views(
         if confidence < MIN_PREDICTION_CONFIDENCE:
             warnings.append(f"{ticker}: prediction confidence was below the view threshold and was skipped.")
             continue
-        preview_horizon = max(len(snapshot.get("predictions") or []), 1)
+        # recentPredicted is the next session, regardless of the preview length.
         projected_return = (recent_predicted - recent_close) / recent_close
-        annualized_return = max(-0.75, min(0.75, projected_return * (TRADING_DAYS_PER_YEAR / preview_horizon)))
+        annualized_return = max(-0.75, min(0.75, projected_return * TRADING_DAYS_PER_YEAR))
         if abs(annualized_return) < 0.005:
             warnings.append(f"{ticker}: prediction view was too small to materially affect the optimizer.")
             continue

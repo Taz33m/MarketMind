@@ -379,8 +379,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
+                $ref: '#/components/schemas/ConversionResponseV2'
         '401': { $ref: '#/components/responses/PublicAuthError' }
         '404': { $ref: '#/components/responses/PublicNotFoundError' }
         '429': { $ref: '#/components/responses/PublicRateLimitError' }
@@ -415,7 +414,12 @@ paths:
           required: false
           schema: { type: string, default: USD }
       responses:
-        '200': { description: Conversion payload }
+        '200':
+          description: Conversion payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversionResponseV2'
         '401': { $ref: '#/components/responses/PublicAuthError' }
         '404': { $ref: '#/components/responses/PublicNotFoundError' }
         '429': { $ref: '#/components/responses/PublicRateLimitError' }
@@ -449,7 +453,12 @@ paths:
           required: false
           schema: { type: string, default: 5d }
       responses:
-        '200': { description: Commodity price payload }
+        '200':
+          description: Commodity price payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommodityPriceResponseV2'
         '401': { $ref: '#/components/responses/PublicAuthError' }
         '404': { $ref: '#/components/responses/PublicNotFoundError' }
         '429': { $ref: '#/components/responses/PublicRateLimitError' }
@@ -594,6 +603,29 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/PublicErrorEnvelope' }
   schemas:
+    ConversionResponseV2:
+      type: object
+      required: [from, to, rate]
+      properties:
+        from: { type: string }
+        to: { type: string }
+        rate: { type: number }
+      additionalProperties: true
+    CommodityPriceResponseV2:
+      type: object
+      required: [commodity, period, points]
+      properties:
+        commodity: { type: string }
+        period: { type: string }
+        points:
+          type: array
+          items:
+            type: object
+            required: [date, close]
+            properties:
+              date: { type: string, format: date }
+              close: { type: number }
+      additionalProperties: true
     HealthResponse:
       type: object
       properties:
@@ -767,7 +799,7 @@ components:
       type: object
       properties:
         symbol: { type: string, example: AAPL }
-        featureSpecVersion: { type: string, example: prediction-stack-v2 }
+        featureSpecVersion: { type: string, example: prediction-stack-v3 }
         testPeriod:
           $ref: '#/components/schemas/EvaluationTestPeriodV2'
         bestModel: { type: string, nullable: true, example: ensemble }

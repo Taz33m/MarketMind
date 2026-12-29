@@ -230,6 +230,12 @@ export default function PaperTradingPage() {
                 </div>
             )}
 
+            {[...stockPositions, ...optionsPositions].some(position => position.price_source === 'cost') && (
+                <p role="status" className="text-sm text-mm-text-secondary">
+                    Portfolio value uses average cost for holdings with unavailable quotes.
+                </p>
+            )}
+
             {/* Top Summary Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                 <div className="ui-panel-elevated p-6">
@@ -457,7 +463,7 @@ export default function PaperTradingPage() {
                                         <div className="flex-1 grid grid-cols-2 md:grid-cols-5 gap-6 w-full text-center md:text-left">
                                             <div><p className={metricLabelClass}>Shares</p><p className={metricValueClass}>{position.shares}</p></div>
                                             <div><p className={metricLabelClass}>Avg Cost</p><p className={metricValueClass}>{formatCurrency(position.avg_cost)}</p></div>
-                                            <div><p className={metricLabelClass}>Current</p><p className="font-semibold text-mm-accent-primary">{formatCurrency(position.current_price)}</p></div>
+                                            <div><p className={metricLabelClass}>{position.price_source === 'cost' ? 'At cost · quote unavailable' : 'Current'}</p><p className="font-semibold text-mm-accent-primary">{formatCurrency(position.current_price)}</p></div>
                                             <div><p className={metricLabelClass}>Total Value</p><p className={metricValueClass}>{formatCurrency(position.current_value)}</p></div>
                                             <div className="col-span-2 md:col-span-1"><p className={metricLabelClass}>P/L</p><p className={`font-semibold ${position.total_pl >= 0 ? 'text-mm-positive' : 'text-mm-negative'}`}>{formatCurrency(position.total_pl)}</p></div>
                                         </div>
@@ -498,7 +504,7 @@ export default function PaperTradingPage() {
                                             <div><p className={metricLabelClass}>Qty</p><p className={metricValueClass}>{pos.shares}</p></div>
                                             <div><p className={metricLabelClass}>Avg Prem</p><p className={metricValueClass}>${formatNum(pos.avg_cost)}</p></div>
                                             <div>
-                                                <p className={metricLabelClass}>Live Price</p>
+                                                <p className={metricLabelClass}>{pos.price_source === 'cost' ? 'At cost · quote unavailable' : 'Live Price'}</p>
                                                 <p className={`font-semibold ${pos.current_price !== pos.avg_cost ? 'text-mm-accent-primary' : 'text-mm-text-tertiary'}`}>
                                                     ${formatNum(pos.current_price)}
                                                 </p>

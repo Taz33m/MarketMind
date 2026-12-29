@@ -190,7 +190,7 @@ GET /evaluate/<ticker>?test_days=60&retrain_frequency=5
 ```json
 {
   "ticker": "AAPL",
-  "featureSpecVersion": "prediction-stack-v2",
+  "featureSpecVersion": "prediction-stack-v3",
   "test_period": {
     "start_date": "2024-09-15",
     "end_date": "2024-12-11",
