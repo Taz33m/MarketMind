@@ -13,3 +13,13 @@ Open `index.html` in a browser. The site includes its font and icons and uses re
 ## Credits
 
 Based on [MarketMind](https://github.com/barbarakotlan/MarketMind). See [LICENSE](LICENSE) and [notices for Inter, Lucide and Simple Icons](NOTICES.txt).
+
+## Connect your agent
+
+[Try the tools](https://taz33m.github.io/MarketMind/#agent) to explore the offline exercises, compare symbols or copy a prompt with the current results. The browser never launches a local server. The downloadable kit provides the CLI, stdio MCP server and skill.
+
+The browser module uses the [agent-v0.1.0 demo source](https://github.com/barbarakotlan/MarketMind/blob/agent-v0.1.0/packages/agent/src/demo.mjs). From this directory, with the main repository checked out alongside it and agent dev dependencies installed, regenerate it with
+
+```sh
+../MarketMind/packages/agent/node_modules/.bin/esbuild ../MarketMind/packages/agent/src/demo.mjs --bundle --global-name=MarketMindDemo --outfile=agent-data.js
+```

@@ -357,7 +357,7 @@ const balances = historyDays.map((_, j) =>
 );
 const total = balances.at(-1);
 const page = () =>
-  ["portfolio", "forecasts"].includes(location.hash.slice(1))
+  ["portfolio", "forecasts", "agent"].includes(location.hash.slice(1))
     ? location.hash.slice(1)
     : "overview";
 function brief() {
@@ -416,7 +416,12 @@ function render() {
     overview: "Market overview",
     forecasts: "Price forecasts",
     portfolio: "Paper portfolio",
+    agent: "Connect your agent",
   }[mode];
+  if (mode === "agent") {
+    renderAgent();
+    return;
+  }
   workspace.innerHTML =
     mode === "portfolio"
       ? portfolio()
@@ -437,7 +442,7 @@ function openDialog(searching) {
     `<div class="row"><h2 id="dialogTitle">${searching ? "Search stocks" : "About this demo"}</h2><button class="icon" aria-label="Close" id="close">${icon("x")}</button></div>` +
     (searching
       ? `<input type="search" placeholder="Company or symbol" aria-label="Company or symbol"><div id="results"></div>`
-      : `<p>Explore six companies in a simulated market as of October 31, 2025. All prices, holdings and model forecasts are fictional.</p><p>Pick a stock, inspect its chart and compare five sample models. The AI panel shows prewritten examples. The paper portfolio is read-only.</p><p>This page makes no market or AI requests and saves no account data. It does not provide investment advice.</p><a class="link" target="_blank" rel="noopener" href="https://github.com/barbarakotlan/MarketMind">Explore the full project ${icon("arrow-up-right")}</a>`);
+      : `<p>Explore six companies in a simulated market as of October 31, 2025. All prices, holdings and model forecasts are fictional.</p><p>Pick a stock, inspect its chart and compare five sample models. The AI panel shows prewritten examples. Connect your agent runs local exercises and lets you copy a prompt or download the agent kit. The paper portfolio is read-only.</p><p>This page makes no market or AI requests and saves no account data. It does not provide investment advice.</p><a class="link" target="_blank" rel="noopener" href="https://github.com/barbarakotlan/MarketMind">Explore the full project ${icon("arrow-up-right")}</a>`);
   $("#close").onclick = () => dialog.close();
   dialog.showModal();
   if (!searching) return;

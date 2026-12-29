@@ -905,3 +905,223 @@ input {
     flex-wrap: wrap;
   }
 }
+
+/* Agent playground */
+.agent-short {
+  display: none;
+}
+@media (max-width: 1120px) {
+  .agent-full {
+    display: none;
+  }
+  .agent-short {
+    display: inline;
+  }
+  nav {
+    gap: 15px;
+  }
+  .top {
+    gap: 2%;
+  }
+}
+@media (max-width: 850px) {
+  .top {
+    gap: 0;
+  }
+}
+@media (max-width: 560px) {
+  nav {
+    gap: 4px;
+    justify-content: space-between;
+  }
+  nav svg {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  nav {
+    font-size: 12px;
+  }
+}
+.lab,
+.agent-side section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.lab {
+  align-self: start;
+}
+.lab h2 svg,
+.agent-side h2 svg {
+  color: var(--accent);
+}
+.agent-side {
+  min-width: 0;
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+.agent-side p,
+.lab p,
+.agent-side li {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0;
+}
+.lab-actions,
+.lab-inputs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lab-actions button {
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+  background: var(--soft);
+}
+.lab-actions button:is([aria-pressed="true"], :hover) {
+  background: var(--tint);
+  color: var(--accent);
+}
+.lab-inputs label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  flex: 1;
+}
+.lab-inputs select {
+  color: var(--fg);
+  width: 100%;
+}
+.lab-output {
+  display: grid;
+  gap: 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+}
+.lab-output h3 {
+  font-size: 21px;
+  letter-spacing: -0.5px;
+  margin: 0;
+}
+.measurements {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+}
+.measurements > div {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  align-items: center;
+  gap: 4px;
+}
+.measurements:has(.up, .down) > div {
+  grid-template-columns: 1fr 2fr 1fr;
+}
+.measurements > div:first-child {
+  color: var(--muted);
+  font-size: 12px;
+}
+.measurements span:not(:first-child) {
+  text-align: right;
+}
+.math,
+.exercise,
+.agent-side textarea,
+.agent-side code,
+.lab code {
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.exercise {
+  background: var(--tint);
+}
+.exercise p {
+  margin: 7px 0;
+  color: var(--fg);
+}
+.exercise summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+.reading {
+  font-size: 28px;
+  font-weight: 600;
+}
+.reading span {
+  font-size: 18px;
+}
+.agent-side textarea {
+  width: 100%;
+  font: inherit;
+  line-height: 1.55;
+  resize: vertical;
+  min-height: 144px;
+  color: var(--fg);
+  border: 1px solid var(--border);
+}
+.agent-side ol {
+  padding-left: 20px;
+  margin: 0;
+}
+.agent-side li + li {
+  margin-top: 8px;
+}
+.agent-side code,
+.lab code {
+  display: block;
+  padding: 10px;
+  font-size: 12px;
+  color: var(--fg);
+}
+.agent-side code {
+  margin-top: 6px;
+}
+.agent-cta {
+  justify-content: center;
+  color: white;
+  background: #2563eb;
+  border-radius: 9px;
+  padding: 12px;
+  font-weight: 600;
+}
+.agent-cta:hover {
+  background: #1d4ed8;
+  color: white;
+}
+.agent-side .link {
+  justify-content: center;
+  margin: 0;
+}
+#copied:empty {
+  display: none;
+}
+#copied {
+  font-size: 13px;
+  color: var(--accent);
+}
+@media (max-width: 560px) {
+  .lab-actions {
+    gap: 5px;
+  }
+  .lab-actions button {
+    font-size: 12px;
+    padding: 8px;
+  }
+  .lab-inputs select {
+    padding: 8px;
+  }
+  .measurements {
+    font-size: 12px;
+  }
+}

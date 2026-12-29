@@ -12,14 +12,28 @@
     <link rel="icon" href="./marketmindlogo.png" />
     <link rel="stylesheet" href="./style.css" />
     <script defer src="./icons.js"></script>
+    <script defer src="./agent-data.js"></script>
+    <script defer src="./agent.js"></script>
     <script defer src="./demo.js"></script>
   </head>
   <body>
     <header>
       <div class="wrap top">
         <a class="brand" href="#overview" aria-label="MarketMind overview">
-          <img class="brand-dark" src="./marketmindtransparent.png" alt="MarketMind" width="62" height="62" />
-          <img class="brand-light" src="./marketmindtransparentdark.png" alt="MarketMind" width="62" height="62" />
+          <img
+            class="brand-dark"
+            src="./marketmindtransparent.png"
+            alt="MarketMind"
+            width="62"
+            height="62"
+          />
+          <img
+            class="brand-light"
+            src="./marketmindtransparentdark.png"
+            alt="MarketMind"
+            width="62"
+            height="62"
+          />
         </a>
         <nav aria-label="Workspace">
           <a href="#overview"><i data-i="layout-dashboard"></i>Overview</a>
@@ -27,6 +41,11 @@
             ><i data-i="chart-no-axes-combined"></i>Forecasts</a
           >
           <a href="#portfolio"><i data-i="wallet"></i>Portfolio</a>
+          <a href="#agent" aria-label="Connect your agent"
+            ><i data-i="brain-circuit"></i
+            ><span class="agent-full">Connect your agent</span
+            ><span class="agent-short">Agent</span></a
+          >
         </nav>
         <div class="tools">
           <button id="about"><i data-i="info"></i>Read-only demo</button
