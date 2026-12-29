@@ -593,8 +593,8 @@ def _evaluation_metrics(actual: np.ndarray, predicted: np.ndarray) -> Dict[str, 
     mape = mean_absolute_percentage_error(actual, predicted) * 100
     r_squared = r2_score(actual, predicted)
     if len(predicted) > 1:
-        pred_direction = np.diff(predicted) > 0
-        actual_direction = np.diff(actual) > 0
+        pred_direction = np.sign(predicted[1:] - actual[:-1])
+        actual_direction = np.sign(np.diff(actual))
         directional_accuracy = float(np.mean(pred_direction == actual_direction) * 100)
     else:
         directional_accuracy = 0.0
@@ -617,8 +617,8 @@ def calculate_trading_returns(predictions: np.ndarray, actuals: np.ndarray, init
     num_trades = 0
 
     for index in range(len(predictions) - 1):
-        pred_return = 0.0 if predictions[index] == 0 else (predictions[index + 1] - predictions[index]) / predictions[index]
         actual_price = float(actuals[index])
+        pred_return = (predictions[index + 1] - actual_price) / actual_price if actual_price > 0 else 0.0
         next_price = float(actuals[index + 1])
 
         if pred_return > 0.005 and shares == 0 and capital > 0:

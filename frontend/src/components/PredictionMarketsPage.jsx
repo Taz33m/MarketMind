@@ -166,7 +166,7 @@ const PredictionMarketsPage = () => {
                                             <span className="font-semibold text-mm-accent-primary">{pos.outcome}</span>
                                             <span>{pos.contracts} contracts</span>
                                             <span>Avg: {formatProbability(pos.avg_cost)}</span>
-                                            <span>Now: {formatProbability(pos.current_price)}</span>
+                                            <span>{pos.price_source === 'cost' ? 'At cost (quote unavailable)' : 'Now'}: {formatProbability(pos.current_price)}</span>
                                         </div>
                                     </div>
                                     <div className="shrink-0 text-right">

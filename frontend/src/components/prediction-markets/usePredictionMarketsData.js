@@ -75,6 +75,7 @@ export default function usePredictionMarketsData() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     market_id: position.market_id,
+                    exchange: position.exchange || 'polymarket',
                     outcome: position.outcome,
                     contracts: parseFloat(numContracts),
                 }),
@@ -116,7 +117,7 @@ export default function usePredictionMarketsData() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     market_id: market.id,
-                    exchange: 'polymarket',
+                    exchange: market.exchange || 'polymarket',
                 }),
             });
             setAnalysisByMarketId((prev) => ({

@@ -121,7 +121,8 @@ def get_prediction_portfolio_handler(
 
             current_price = avg_cost
             prices = pm_get_prices_fn(market_id, exchange)
-            if prices and outcome in prices:
+            quoted = prices is not None and prices.get(outcome) is not None
+            if quoted:
                 current_price = prices[outcome]
 
             current_value = contracts * current_price
@@ -132,6 +133,8 @@ def get_prediction_portfolio_handler(
 
             positions_list.append({
                 "position_key": pos_key,
+                "exchange": exchange,
+                "price_source": "market" if quoted else "cost",
                 "market_id": market_id,
                 "question": question,
                 "outcome": outcome,

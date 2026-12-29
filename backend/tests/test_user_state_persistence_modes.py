@@ -79,6 +79,36 @@ class UserStatePersistenceModeTests(unittest.TestCase):
     def _user_file(self, user_id, filename):
         return os.path.join(backend_api.USER_DATA_DIR, user_id, filename)
 
+    def test_mm09_sell_uses_directory_then_exact_id_for_a_held_contract(self):
+        from unittest.mock import Mock, patch
+        import prediction_markets_fetcher as markets
+
+        order = {"market_id": "held", "outcome": "Yes", "contracts": 1, "exchange": "limitless"}
+        quote = {"id": "held", "question": "Held?", "is_open": True, "prices": {"Yes": 0.50}}
+        directory = [quote]
+        headers = self._auth_headers()
+        sdk = Mock()
+        sdk.return_value.fetch_market.return_value = Mock(
+            id="held", is_open=True, question="Held?", prices={"Yes": 0.80}, close_time=None,
+        )
+        with patch.object(backend_api.limiter, "enabled", False), \
+                patch.object(markets, "fetch_markets", side_effect=lambda ex, size: directory[:size]), \
+                patch.dict(markets.EXCHANGE_CLASSES, {"limitless": sdk}):
+            buy = self.client.post("/prediction-markets/buy", headers=headers, json={**order, "contracts": 2})
+            self.assertEqual(buy.status_code, 200, buy.get_json())
+            directory[:0] = [{"id": str(i)} for i in range(50)]
+            quote["prices"]["Yes"] = 0.60
+            sell = self.client.post("/prediction-markets/sell", headers=headers, json=order)
+            self.assertEqual(sell.status_code, 200, sell.get_json())
+            sdk.assert_not_called()
+            directory.clear()
+            sell = self.client.post("/prediction-markets/sell", headers=headers, json=order)
+            self.assertEqual(sell.status_code, 200, sell.get_json())
+            sdk.return_value.fetch_market.assert_called_once_with("held")
+            state = backend_api.load_prediction_portfolio("user_a")
+            self.assertEqual(state["positions"], {})
+            self.assertAlmostEqual(state["cash"], 10000.40)
+
     def test_mm02_interleaved_prediction_orders_commit_once_and_never_oversell(self):
         from unittest.mock import patch
 

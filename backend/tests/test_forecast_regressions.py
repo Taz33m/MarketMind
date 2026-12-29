@@ -75,3 +75,12 @@ class ForecastRegressionTests(unittest.TestCase):
                 self.assertEqual(res.status_code, 200, res.get_json())
                 self.assertEqual(res.get_json()["recentPredicted"], expected)
                 self.assertEqual(res.get_json()["ensembleMethod"], "weighted_average")
+
+    def test_mm08_forecasts_are_compared_to_the_last_observed_close(self):
+        actual = np.array([100., 101., 102.])
+        below_market = np.array([90., 91., 92.])
+        self.assertEqual(p._evaluation_metrics(actual, below_market)["directional_accuracy"], 0)
+        self.assertEqual(p.calculate_trading_returns(below_market, actual)["num_trades"], 0)
+        above_market = np.array([110., 109., 108.])
+        self.assertEqual(p._evaluation_metrics(actual, above_market)["directional_accuracy"], 100)
+        self.assertEqual(p.calculate_trading_returns(above_market, actual)["final_value"], 10200)
