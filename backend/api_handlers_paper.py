@@ -573,6 +573,8 @@ def _empty_portfolio_history():
 
 def _history_window(period, *, today, first_tx_date, date_cls, timedelta_cls):
     period_offsets = {
+        '1d': timedelta_cls(days=1),
+        '1w': timedelta_cls(days=7),
         '1m': timedelta_cls(days=30),
         '3m': timedelta_cls(days=90),
         '1y': timedelta_cls(days=365),
@@ -586,12 +588,25 @@ def _history_window(period, *, today, first_tx_date, date_cls, timedelta_cls):
     return max(min(start_date, today), first_tx_date), today
 
 
-def _equity_tickers(transactions):
-    return sorted({
-        tx['ticker']
-        for tx in transactions
-        if tx.get('type') in {'BUY', 'SELL'} and tx.get('ticker')
-    })
+def _history_transactions(portfolio):
+    """Use one authoritative stream per asset class in both JSON and SQL accounts."""
+    ledger = portfolio.get("transactions") or []
+    trades = portfolio.get("trade_history") or []
+    equities = [tx for tx in ledger if tx.get("type") in {"BUY", "SELL"}]
+    if not equities:
+        equities = [tx for tx in trades if tx.get("type") in {"BUY", "SELL"}]
+    options = [tx for tx in trades if tx.get("type") in {"BUY_OPTION", "SELL_OPTION"}]
+    if not options:
+        options = [tx for tx in ledger if tx.get("type") in {"BUY_OPTION", "SELL_OPTION"}]
+    normalized = []
+    for tx in equities + options:
+        # Premium quotes are per share. Cash totals already include the multiplier.
+        units = float(tx["shares"]) * (100 if tx["type"].endswith("_OPTION") else 1)
+        normalized.append({
+            **tx, "type": tx["type"].removesuffix("_OPTION"), "shares": units,
+            "date": str(tx.get("date") or tx.get("timestamp"))[:10],
+        })
+    return sorted(normalized, key=lambda tx: tx["date"])
 
 
 def _normalize_close_prices(close_prices_raw, *, all_tickers, hist_index, pd_module, np_module):
@@ -602,7 +617,7 @@ def _normalize_close_prices(close_prices_raw, *, all_tickers, hist_index, pd_mod
     return close_prices_raw
 
 
-def _apply_equity_transaction(cash, positions, transaction):
+def _apply_equity_transaction(cash, positions, transaction, costs=None):
     tx_type = transaction.get('type')
     if tx_type not in {'BUY', 'SELL'}:
         return cash
@@ -610,31 +625,35 @@ def _apply_equity_transaction(cash, positions, transaction):
     total = float(transaction['total'])
     ticker = transaction['ticker']
     direction = 1 if tx_type == 'BUY' else -1
-    positions[ticker] = positions.get(ticker, 0) + (direction * shares)
+    previous_units = positions.get(ticker, 0)
+    positions[ticker] = previous_units + direction * shares
+    if costs is not None and direction == 1 and positions[ticker] > 0:
+        costs[ticker] = (costs.get(ticker, 0) * previous_units + total) / positions[ticker]
     return cash - total if tx_type == 'BUY' else cash + total
 
 
-def _starting_ledger(transactions, *, start_date, datetime_cls):
-    cash = 100000.0
+def _starting_ledger(transactions, *, start_date, datetime_cls, cash):
+    costs = {}
     positions = {}
     for transaction in transactions:
         tx_date = datetime_cls.strptime(transaction['date'], '%Y-%m-%d').date()
         if tx_date < start_date:
-            cash = _apply_equity_transaction(cash, positions, transaction)
-    return cash, positions
+            cash = _apply_equity_transaction(cash, positions, transaction, costs)
+    return cash, positions, costs
 
 
-def _positions_value(positions, close_prices, *, as_of, pd_module):
+def _positions_value(positions, close_prices, *, costs, as_of, pd_module, estimated):
     total = 0.0
-    for ticker, shares in positions.items():
-        if shares <= 0 or ticker not in close_prices.columns:
+    for ticker, units in positions.items():
+        if units <= 0:
             continue
-        try:
-            price = close_prices[ticker].asof(as_of)
-            if not pd_module.isna(price):
-                total += shares * float(price)
-        except (KeyError, TypeError):
-            continue
+        price = None
+        if ticker in close_prices.columns:
+            price = _positive_price(close_prices[ticker].asof(pd_module.Timestamp(as_of)))
+        if price is None:
+            estimated.add(ticker)
+            price = costs[ticker]
+        total += units * price
     return total
 
 
@@ -654,6 +673,8 @@ def _build_daily_portfolio_values(
     end_date,
     initial_cash,
     initial_positions,
+    costs,
+    estimated,
     close_prices,
     datetime_cls,
     pd_module,
@@ -669,11 +690,11 @@ def _build_daily_portfolio_values(
     values = []
     for day in pd_module.date_range(start=start_date, end=end_date, freq='D'):
         for transaction in grouped.get(day.date(), []):
-            current_cash = _apply_equity_transaction(current_cash, current_positions, transaction)
+            current_cash = _apply_equity_transaction(current_cash, current_positions, transaction, costs)
         holdings_value = _positions_value(
             current_positions,
             close_prices,
-            as_of=day,
+            costs=costs, estimated=estimated, as_of=day,
             pd_module=pd_module,
         )
         values.append({'date': day.strftime('%Y-%m-%d'), 'value': holdings_value + current_cash})
@@ -726,7 +747,10 @@ def get_paper_history_handler(
 ):
     user_id = get_current_user_id_fn()
     portfolio = load_portfolio_fn(user_id)
-    transactions = portfolio.get('transactions', [])
+    period = request_obj.args.get('period', 'ytd').lower()
+    if period not in {'1d', '1w', '1m', '3m', '1y', 'ytd', 'all', 'max'}:
+        return jsonify_fn({'error': 'Unsupported portfolio history period.'}), 400
+    transactions = _history_transactions(portfolio)
     if not transactions:
         return jsonify_fn(_empty_portfolio_history())
     try:
@@ -734,7 +758,6 @@ def get_paper_history_handler(
     except (IndexError, ValueError):
         return jsonify_fn(_empty_portfolio_history())
 
-    period = request_obj.args.get('period', 'ytd')
     start_date, end_date = _history_window(
         period,
         today=date_cls.today(),
@@ -742,35 +765,34 @@ def get_paper_history_handler(
         date_cls=date_cls,
         timedelta_cls=timedelta_cls,
     )
-    all_tickers = _equity_tickers(transactions)
-    if not all_tickers:
-        return jsonify_fn(_empty_portfolio_history())
-
+    all_tickers = sorted({tx["ticker"] for tx in transactions})
     try:
         hist_data = yf_module.download(all_tickers, start=start_date - timedelta_cls(days=7), end=end_date + timedelta_cls(days=1))
-        if hist_data.empty:
-            return jsonify_fn({'error': 'Could not fetch historical data for portfolio tickers.'}), 500
+    except Exception as exc:
+        logger.warning("Portfolio history quotes unavailable: %s", exc)
+        hist_data = pd_module.DataFrame()
 
+    try:
         close_prices_raw = hist_data.get('Close')
-        if close_prices_raw is None:
-            return jsonify_fn({'error': "Could not get 'Close' price data from yfinance."}), 500
-
-        close_prices = _normalize_close_prices(
-            close_prices_raw,
-            all_tickers=all_tickers,
-            hist_index=hist_data.index,
-            pd_module=pd_module,
-            np_module=np_module,
-        )
-        initial_cash, initial_positions = _starting_ledger(
+        if close_prices_raw is None or (len(all_tickers) > 1 and isinstance(close_prices_raw, pd_module.Series)):
+            close_prices = pd_module.DataFrame()
+        else:
+            close_prices = _normalize_close_prices(
+                close_prices_raw, all_tickers=all_tickers, hist_index=hist_data.index,
+                pd_module=pd_module, np_module=np_module,
+            ).sort_index()
+            close_prices.index = pd_module.to_datetime(close_prices.index).tz_localize(None)
+        estimated = set()
+        initial_cash, initial_positions, costs = _starting_ledger(
             transactions,
             start_date=start_date,
             datetime_cls=datetime_cls,
+            cash=float(portfolio.get("starting_cash", 100000)),
         )
         start_value = initial_cash + _positions_value(
             initial_positions,
             close_prices,
-            as_of=start_date,
+            costs=costs, estimated=estimated, as_of=start_date,
             pd_module=pd_module,
         )
         portfolio_values = _build_daily_portfolio_values(
@@ -779,6 +801,7 @@ def get_paper_history_handler(
             end_date=end_date,
             initial_cash=initial_cash,
             initial_positions=initial_positions,
+            costs=costs, estimated=estimated,
             close_prices=close_prices,
             datetime_cls=datetime_cls,
             pd_module=pd_module,
@@ -796,6 +819,7 @@ def get_paper_history_handler(
             'dates': [pv['date'] for pv in portfolio_values],
             'values': [round(pv['value'], 2) for pv in portfolio_values],
             'summary': summary,
+            'estimated_tickers': sorted(estimated),
         })
     except Exception as exc:
         logger.error(f'Error in /paper/history: {exc}')
