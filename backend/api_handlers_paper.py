@@ -131,6 +131,58 @@ def optimize_paper_portfolio_handler(
         return jsonify_fn({"error": str(exc), **exc.payload}), exc.status_code
 
 
+def _positive_price(value):
+    try:
+        price = float(value)
+    except (ValueError, TypeError):
+        return None
+    return price if math.isfinite(price) and price > 0 else None
+
+
+def _equity_rows(positions, yf_module, pd_module, logger):
+    if not positions:
+        return []
+    try:
+        data = yf_module.download(list(positions), period="2d")
+        prices = data.get("Close") if not data.empty else None
+        if isinstance(prices, pd_module.Series) and len(positions) == 1:
+            prices = prices.to_frame(name=next(iter(positions)))
+    except Exception as exc:
+        logger.warning("Failed to fetch equity quotes: %s", exc)
+        prices = None
+
+    rows = []
+    for ticker, position in positions.items():
+        shares = float(position["shares"])
+        avg_cost = float(position["avg_cost"])
+        series = prices.get(ticker) if isinstance(prices, pd_module.DataFrame) else None
+        price = _positive_price(series.iloc[-1]) if series is not None and len(series) else None
+        previous = _positive_price(series.iloc[-2]) if series is not None and len(series) > 1 else None
+        source = "market" if price else "cost"
+        if not price:
+            price = avg_cost
+            previous = price
+        previous = previous or price
+        company_name = "N/A"
+        if source == "market":
+            try:
+                company_name = yf_module.Ticker(ticker).info.get("longName", "N/A")
+            except Exception as exc:
+                logger.warning("No name for %s: %s", ticker, exc)
+        rows.append({
+            "ticker": ticker, "company_name": company_name, "shares": shares,
+            "avg_cost": round(avg_cost, 2), "price_source": source,
+            "current_price": round(price, 2), "current_value": round(shares * price, 2),
+            "cost_basis": round(shares * avg_cost, 2),
+            "total_pl": round(shares * (price - avg_cost), 2),
+            "total_pl_percent": round(100 * (price - avg_cost) / avg_cost, 2) if avg_cost else 0,
+            "daily_pl": round(shares * (price - previous), 2),
+            "daily_pl_percent": round(100 * (price - previous) / previous, 2) if previous else 0,
+            "isOption": False,
+        })
+    return rows
+
+
 def get_paper_portfolio_handler(
     *,
     get_current_user_id_fn,
@@ -145,76 +197,10 @@ def get_paper_portfolio_handler(
     positions = portfolio.get('positions', {})
     options_positions = portfolio.get('options_positions', {})
 
-    total_positions_value = 0
-    positions_list = []
-
-    tickers_to_fetch = list(positions.keys())
-    if tickers_to_fetch:
-        try:
-            data = yf_module.download(tickers_to_fetch, period='2d')
-            if not data.empty:
-                current_prices = data['Close'].iloc[-1]
-                prev_close_prices = data['Close'].iloc[0]
-
-                for ticker, pos in positions.items():
-                    shares = float(pos['shares'])
-                    avg_cost = float(pos['avg_cost'])
-
-                    if len(tickers_to_fetch) == 1:
-                        current_price = float(current_prices)
-                        prev_close = float(prev_close_prices)
-                    else:
-                        current_price = float(current_prices.get(ticker, 0))
-                        prev_close = float(prev_close_prices.get(ticker, 0))
-
-                    if pd_module.isna(current_price) or current_price == 0:
-                        current_price = avg_cost
-                    if pd_module.isna(prev_close):
-                        prev_close = current_price
-
-                    cost_basis = shares * avg_cost
-                    current_value = shares * current_price
-                    total_pl = current_value - cost_basis
-                    total_pl_percent = (total_pl / cost_basis * 100) if cost_basis > 0 else 0
-                    daily_pl = shares * (current_price - prev_close)
-                    daily_pl_percent = ((current_price - prev_close) / prev_close * 100) if prev_close > 0 else 0
-
-                    total_positions_value += current_value
-
-                    positions_list.append({
-                        'ticker': ticker,
-                        'company_name': yf_module.Ticker(ticker).info.get('longName', 'N/A'),
-                        'shares': shares,
-                        'avg_cost': round(avg_cost, 2),
-                        'current_price': round(current_price, 2),
-                        'current_value': round(current_value, 2),
-                        'cost_basis': round(cost_basis, 2),
-                        'total_pl': round(total_pl, 2),
-                        'total_pl_percent': round(total_pl_percent, 2),
-                        'daily_pl': round(daily_pl, 2),
-                        'daily_pl_percent': round(daily_pl_percent, 2),
-                        'isOption': False,
-                    })
-        except Exception as exc:
-            logger.error(f'Error processing stock positions: {exc}')
-            for ticker, pos in positions.items():
-                positions_list.append({
-                    'ticker': ticker,
-                    'company_name': 'N/A (Error)',
-                    'shares': pos['shares'],
-                    'avg_cost': round(pos['avg_cost'], 2),
-                    'current_price': round(pos['avg_cost'], 2),
-                    'current_value': round(pos['shares'] * pos['avg_cost'], 2),
-                    'cost_basis': round(pos['shares'] * pos['avg_cost'], 2),
-                    'total_pl': 0,
-                    'total_pl_percent': 0,
-                    'daily_pl': 0,
-                    'daily_pl_percent': 0,
-                    'isOption': False,
-                })
+    positions_list = _equity_rows(positions, yf_module, pd_module, logger)
+    total_positions_value = sum(row["current_value"] for row in positions_list)
 
     options_positions_list = []
-    total_options_value = 0
     for contract_symbol, pos in options_positions.items():
         current_price = float(pos['avg_cost'])
         fetched_successfully = False
@@ -223,20 +209,23 @@ def get_paper_portfolio_handler(
             opt_ticker = yf_module.Ticker(contract_symbol)
             hist = opt_ticker.history(period='1d')
             if not hist.empty:
-                current_price = float(hist['Close'].iloc[-1])
-                fetched_successfully = True
+                quote = _positive_price(hist['Close'].iloc[-1])
+                if quote:
+                    current_price = quote
+                    fetched_successfully = True
 
             if not fetched_successfully:
                 info = opt_ticker.info
                 live_val = info.get('bid') or info.get('ask') or info.get('regularMarketPrice') or info.get('lastPrice')
-                if live_val and live_val > 0:
+                if _positive_price(live_val):
                     current_price = float(live_val)
                     fetched_successfully = True
 
             if not fetched_successfully:
                 fast_val = opt_ticker.fast_info.get('last_price')
-                if fast_val and fast_val > 0:
+                if _positive_price(fast_val):
                     current_price = float(fast_val)
+                    fetched_successfully = True
         except Exception as exc:
             logger.warning(f'Could not fetch live price for option {contract_symbol}: {exc}')
 
@@ -244,7 +233,6 @@ def get_paper_portfolio_handler(
         cost_basis = pos['quantity'] * pos['avg_cost'] * 100
         total_pl = current_value - cost_basis
         total_pl_percent = (total_pl / cost_basis * 100) if cost_basis > 0 else 0
-        total_options_value += current_value
 
         options_positions_list.append({
             'ticker': contract_symbol,
@@ -258,9 +246,11 @@ def get_paper_portfolio_handler(
             'total_pl_percent': round(total_pl_percent, 2),
             'daily_pl': 0,
             'daily_pl_percent': 0,
+            'price_source': 'market' if fetched_successfully else 'cost',
             'isOption': True,
         })
 
+    total_options_value = sum(row["current_value"] for row in options_positions_list)
     total_portfolio_value = portfolio['cash'] + total_positions_value + total_options_value
     starting_cash = portfolio.get('starting_cash', 100000.0)
     total_pl = total_portfolio_value - starting_cash

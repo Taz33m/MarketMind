@@ -65,6 +65,7 @@ fi
   backend.tests.test_marketmind_ai_api \
   backend.tests.test_maintainability_units \
   backend.tests.test_paper_trading_security \
+  backend.tests.test_paper_regressions \
   backend.tests.test_paper_trade_transactions \
   backend.tests.test_portfolio_optimization_route \
   backend.tests.test_portfolio_optimization_service \
