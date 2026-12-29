@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import uuid
 import json
 import re
 from typing import Any, Dict, Iterable, List, Optional
@@ -57,9 +58,13 @@ def _chunk_text(text: str) -> List[str]:
     return [chunk for chunk in chunks if chunk.strip()]
 
 
-def _point_id(source_type: str, source_id: str, chunk_index: int, version: str) -> str:
-    stable_key = f"{source_type}:{source_id}:{chunk_index}:{version}"
-    return hashlib.sha1(stable_key.encode("utf-8")).hexdigest()
+def _point_id(payload: Dict[str, Any]) -> str:
+    # Qdrant accepts UUIDs or unsigned integers. Keep retries idempotent within
+    # a document's asset and owner, even if two users have the same source ID.
+    identity = [payload.get(k) for k in (
+        "scope", "clerkUserId", "assetId", "docType", "sourceId", "chunkIndex", "version",
+    )]
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "marketmind:" + json.dumps(identity)))
 
 
 def _documents_hash(documents: Iterable[Dict[str, Any]]) -> str:
@@ -120,12 +125,7 @@ def _expand_to_chunks(document: Dict[str, Any]) -> List[Dict[str, Any]]:
         payload["snippet"] = _normalize_snippet(chunk_text)
         expanded.append(
             {
-                "id": _point_id(
-                    payload["docType"],
-                    payload["sourceId"],
-                    index,
-                    payload.get("version") or "v1",
-                ),
+                "id": _point_id(payload),
                 "text": chunk_text,
                 "payload": payload,
             }

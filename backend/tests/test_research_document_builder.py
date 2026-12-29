@@ -11,6 +11,34 @@ import research_document_builder as builder
 
 
 class ResearchDocumentBuilderTests(unittest.TestCase):
+    @patch.dict(os.environ, {"QDRANT_URL": ":memory:", "QDRANT_API_KEY": ""})
+    def test_mm10_real_qdrant_filtered_round_trip(self):
+        import research_vector_store as store
+        store.reset_runtime_state()
+        self.addCleanup(store.reset_runtime_state)
+        client = store._load_client()
+        self.addCleanup(client.close)
+        vector = [1.0, 0.0, 0.0]
+        criteria = {"assetId": "US:TEST"}
+        doc = builder.build_global_documents({
+            **criteria, "ticker": "TEST", "market": "US", "assetType": "equity",
+            "recentNews": [{"title": "Synthetic item", "publisher": "Example"}],
+        })[0]
+
+        def search(asset):
+            return store.query_documents("global", query_vector=vector, limit=1, must_filter={"assetId": asset})
+
+        self.assertEqual(search("US:TEST"), [])
+        for _ in range(2):
+            store.upsert_documents("global", [dict(doc, vector=vector)], len(vector))
+        self.assertEqual(store.count_documents("global", must_filter=criteria), 1)
+        self.assertEqual(search("US:OTHER"), [])
+        self.assertEqual(search("US:TEST")[0]["id"], doc["id"])
+        self.assertNotEqual(builder._point_id({**doc["payload"], "clerkUserId": "other"}), doc["id"])
+        with patch.object(client, "query_points", side_effect=TimeoutError):
+            with self.assertRaises(store.ResearchVectorStoreUnavailableError):
+                search("US:TEST")
+
     def test_chunk_text_respects_target_and_overlap(self):
         long_text = "\n\n".join(
             f"Paragraph {index} " + ("alpha beta gamma " * 40)

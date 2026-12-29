@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 import re
 import logging
+import math
 
 
 def handle_notifications_handler(
@@ -48,6 +49,46 @@ def handle_notifications_handler(
     return jsonify_fn(load_notifications_fn(user_id).get('active', []))
 
 
+def _alert_ticker(prompt, regex):
+    aliases = {
+        'apple': 'AAPL', 'tesla': 'TSLA', 'microsoft': 'MSFT',
+        'nvidia': 'NVDA', 'amazon': 'AMZN', 'google': 'GOOGL',
+        'bitcoin': 'BTC-USD', 'meta': 'META', 'netflix': 'NFLX',
+        'ai': 'NVDA', 'artificial intelligence': 'NVDA',
+        'sp500': '^GSPC', 'market': '^GSPC',
+    }
+    stop = set("""
+        ME MY I WE US THE IS AT ON IN TO FOR OF BY AN UP DO GO OR IF BE ARE IT AS HI LO NEW OLD
+        BIG BUY SELL ALERT NOTIFY TELL SHOW WHEN WHAT WHERE HOW WHY WHO DROP FALL RISE GAIN TODAY
+        NEWS REPORT DATA INFO THIS THAT THESE THOSE DROPS FALLS RISES GAINS DOWN ABOVE BELOW PRICE
+        HITS GOES AND STOCK THAN UNDER LESS MORE DAY A SEND
+    """.split())
+    marked = regex.findall(r'\$([A-Za-z]{1,5}(?:[.-][A-Za-z]{1,4})?)\b', prompt)
+    symbols = {s.upper() for s in marked}
+    if not symbols:
+        symbols = {word for word in regex.findall(r'\b[A-Z]{1,5}(?:[.-][A-Z]{1,4})?\b', prompt)
+                   if word not in stop and word.lower() not in aliases}
+    if not symbols:
+        symbols = {symbol for name, symbol in aliases.items()
+                   if regex.search(r'\b' + regex.escape(name) + r'\b', prompt.lower())}
+    return next(iter(symbols)) if len(symbols) == 1 else None
+
+
+def _alert_quote(provider, ticker):
+    try:
+        stock = provider.Ticker(ticker)
+    except Exception:
+        return None
+    for attr, key in (("fast_info", "last_price"), ("info", "regularMarketPrice")):
+        try:
+            price = float(getattr(stock, attr).get(key))
+            if math.isfinite(price) and price > 0:
+                return price
+        except Exception:
+            continue
+    return None
+
+
 def create_smart_alert_handler(
     *,
     request_obj,
@@ -67,36 +108,8 @@ def create_smart_alert_handler(
         data = request_obj.json
         prompt = data.get('prompt', '').strip()
 
-        ticker_map = {
-            'apple': 'AAPL', 'tesla': 'TSLA', 'microsoft': 'MSFT',
-            'nvidia': 'NVDA', 'amazon': 'AMZN', 'google': 'GOOGL',
-            'bitcoin': 'BTC-USD', 'meta': 'META', 'netflix': 'NFLX',
-            'ai': 'NVDA', 'artificial intelligence': 'NVDA',
-            'sp500': '^GSPC', 'market': '^GSPC',
-        }
-
-        detected_ticker = None
         prompt_lower = prompt.lower()
-        for name, symbol in ticker_map.items():
-            if name in prompt_lower:
-                detected_ticker = symbol
-                break
-
-        if not detected_ticker:
-            stop_tickers = {
-                'ME', 'MY', 'I', 'WE', 'US', 'THE', 'IS', 'AT', 'ON', 'IN', 'TO',
-                'FOR', 'OF', 'BY', 'AN', 'UP', 'DO', 'GO', 'OR', 'IF', 'BE',
-                'ARE', 'IT', 'AS', 'HI', 'LO', 'NEW', 'OLD', 'BIG', 'BUY', 'SELL',
-                'ALERT', 'NOTIFY', 'TELL', 'SHOW', 'WHEN', 'WHAT', 'WHERE',
-                'HOW', 'WHY', 'WHO', 'DROP', 'FALL', 'RISE', 'GAIN', 'TODAY',
-                'NEWS', 'REPORT', 'DATA', 'INFO', 'THIS', 'THAT', 'THESE', 'THOSE',
-            }
-            words = re_module.findall(r'\b[A-Z]{1,5}\b', prompt)
-            for word in words:
-                if word not in stop_tickers:
-                    detected_ticker = word
-                    break
-
+        detected_ticker = _alert_ticker(prompt, re_module)
         if not detected_ticker:
             return jsonify_fn({
                 'error': 'Could not identify a specific stock or asset. Try mentioning "Apple", "TSLA", or "Bitcoin".'
@@ -114,31 +127,22 @@ def create_smart_alert_handler(
             is_drop = any(x in prompt_lower for x in ['drop', 'fall', 'below', 'less', 'under', 'loss', 'down', 'crash'])
             condition = 'below' if is_drop else 'above'
 
-            pct_match = re_module.search(r'(\d+(?:\.\d+)?)%', prompt)
+            pct_match = re_module.search(r'(\d+(?:\.\d+)?)\s*(?:%|percent\b)', prompt_lower)
             price_match = re_module.search(r'\$\s?(\d+(?:\.\d+)?)', prompt)
             number_match = re_module.search(r'\b(\d+(?:\.\d+)?)\b', prompt)
-
-            current_price = 0.0
-            try:
-                ticker_obj = yf_module.Ticker(detected_ticker)
-                current_price = ticker_obj.fast_info.get('last_price', 0)
-                if current_price == 0:
-                    current_price = ticker_obj.info.get('regularMarketPrice', 0)
-            except Exception:
-                pass
-
-            if pct_match and current_price > 0:
-                pct = float(pct_match.group(1))
-                if is_drop:
-                    target_price = current_price * (1 - (pct / 100))
-                else:
-                    target_price = current_price * (1 + (pct / 100))
-            elif price_match:
-                target_price = float(price_match.group(1))
-            elif number_match:
-                target_price = float(number_match.group(1))
+            absolute = price_match or number_match
+            if pct_match or not absolute:
+                pct = float(pct_match.group(1)) if pct_match else 1.0
+                if not math.isfinite(pct) or pct <= 0 or (is_drop and pct >= 100):
+                    return jsonify_fn({"error": "Invalid percentage change."}), 400
+                current_price = _alert_quote(yf_module, detected_ticker)
+                if current_price is None:
+                    return jsonify_fn({"error": "Current price unavailable. Retry or specify a dollar target."}), 503
+                target_price = current_price * (1 + (-pct if is_drop else pct) / 100)
             else:
-                target_price = current_price * 0.99 if is_drop else current_price * 1.01
+                target_price = float(absolute.group(1))
+            if not math.isfinite(target_price) or target_price <= 0:
+                return jsonify_fn({"error": "Invalid target price."}), 400
 
         new_alert = {
             "id": str(uuid_module.uuid4()),

@@ -191,17 +191,19 @@ def query_documents(
     collection_name = _collection_name_for_scope(scope)
     query_filter = _build_filter(must_filter)
     try:
-        response = client.search(
+        if not client.collection_exists(collection_name):
+            return []
+        response = client.query_points(
             collection_name=collection_name,
-            query_vector=query_vector,
+            query=query_vector,
             query_filter=query_filter,
             limit=max(int(limit), 1),
             with_payload=True,
         )
-    except Exception:
-        return []
+    except Exception as exc:
+        raise ResearchVectorStoreUnavailableError("Could not query research documents.") from exc
     results = []
-    for item in response or []:
+    for item in response.points:
         payload = dict(getattr(item, "payload", {}) or {})
         results.append(
             {

@@ -79,6 +79,38 @@ class UserStatePersistenceModeTests(unittest.TestCase):
     def _user_file(self, user_id, filename):
         return os.path.join(backend_api.USER_DATA_DIR, user_id, filename)
 
+    def _smart_alert(self, prompt):
+        from unittest.mock import patch
+        with patch.object(backend_api.limiter, "enabled", False):
+            return self.client.post("/notifications/smart", headers=self._auth_headers(), json={"prompt": prompt})
+
+    def test_mm11_explicit_symbols_and_whole_word_aliases(self):
+        from unittest.mock import patch
+        with patch.object(backend_api.yf, "Ticker") as ticker:
+            ticker.return_value.fast_info = {"last_price": 200}
+            for name in ("AAPL", "Apple", "$aapl"):
+                result = self._smart_alert(f"Notify me when {name} gains 5%")
+                self.assertEqual(result.status_code, 200, result.get_json())
+                rule = result.get_json()["alert"]
+                self.assertEqual((rule["ticker"], rule["target_price"]), ("AAPL", 210))
+            self.assertEqual(self._smart_alert("Notify me when it gains 5%").status_code, 400)
+            self.assertEqual(self._smart_alert("AAPL or TSLA gains 5%").status_code, 400)
+
+    def test_mm12_percentage_requires_a_valid_quote_and_dollars_do_not(self):
+        from unittest.mock import patch
+        with patch.object(backend_api.yf, "Ticker") as ticker:
+            for price in (None, 0, float("nan"), float("inf")):
+                ticker.return_value.fast_info = {"last_price": price}
+                ticker.return_value.info = {}
+                self.assertEqual(self._smart_alert("Tell me when TSLA drops 5%").status_code, 503)
+            ticker.return_value.info = {"regularMarketPrice": 200}
+            self.assertEqual(self._smart_alert("TSLA drops 5 %").get_json()["alert"]["target_price"], 190)
+            ticker.side_effect = RuntimeError("offline")
+            self.assertEqual(self._smart_alert("TSLA drops 5%").status_code, 503)
+            self.assertEqual(self._smart_alert("TSLA below $125").status_code, 200)
+        saved = backend_api.load_notifications("user_a")
+        self.assertEqual([r["target_price"] for r in saved["active"]], [190, 125])
+
     def test_mm09_sell_uses_directory_then_exact_id_for_a_held_contract(self):
         from unittest.mock import Mock, patch
         import prediction_markets_fetcher as markets
