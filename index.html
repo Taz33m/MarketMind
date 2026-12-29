@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#090e17" />
+    <title>MarketMind · Interactive demo</title>
+    <meta
+      name="description"
+      content="Explore six stocks, compare seven-session forecasts and inspect a paper portfolio. A read-only MarketMind demo with simulated data."
+    />
+    <link rel="icon" href="./mark.svg" />
+    <link rel="stylesheet" href="./style.css" />
+    <script defer src="./icons.js"></script>
+    <script defer src="./demo.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap top">
+        <a class="brand" href="#overview"
+          ><img src="./mark.svg" alt="" width="36" height="36" />MarketMind</a
+        >
+        <nav aria-label="Workspace">
+          <a href="#overview"><i data-i="layout-dashboard"></i>Overview</a>
+          <a href="#forecasts"
+            ><i data-i="chart-no-axes-combined"></i>Forecasts</a
+          >
+          <a href="#portfolio"><i data-i="wallet"></i>Portfolio</a>
+        </nav>
+        <div class="tools">
+          <button id="about"><i data-i="info"></i>Read-only demo</button
+          ><button aria-label="Switch theme" id="theme">
+            <i data-i="sun"></i>
+          </button>
+          <a
+            class="git"
+            href="https://github.com/barbarakotlan/MarketMind"
+            target="_blank"
+            rel="noopener"
+            aria-label="MarketMind on GitHub"
+            ><i data-i="github"></i><span>GitHub</span
+            ><i data-i="arrow-up-right"></i
+          ></a>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="heading">
+        <div>
+          <h1>Market overview</h1>
+          <div class="asof">Simulated data <b>·</b> Oct 31, 2025</div>
+        </div>
+        <button id="search">
+          <i data-i="search"></i><span>Search stocks</span><kbd>/</kbd>
+        </button>
+      </div>
+      <div id="workspace"></div>
+      <footer>
+        MarketMind <span>·</span> Illustrative data only <span>·</span> No live
+        trades or investment advice
+      </footer>
+    </main>
+    <dialog aria-labelledby="dialogTitle"><div id="modal"></div></dialog>
+  </body>
+</html>
