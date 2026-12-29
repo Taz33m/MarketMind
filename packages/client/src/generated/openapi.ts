@@ -1330,7 +1330,7 @@ export interface components {
         EvaluationSummaryResponseV2: {
             /** @example AAPL */
             symbol: string;
-            /** @example prediction-stack-v2 */
+            /** @example prediction-stack-v3 */
             featureSpecVersion: string;
             testPeriod: components["schemas"]["EvaluationTestPeriodV2"];
             /** @example ensemble */

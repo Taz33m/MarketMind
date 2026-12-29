@@ -93,7 +93,13 @@ def _cache_get(key: Tuple[Any, ...]) -> Any:
 
 
 def _cache_set(key: Tuple[Any, ...], value: Any) -> Any:
-    _CACHE[key] = {"ts": time.time(), "value": copy.deepcopy(value)}
+    # Revised input windows get new keys. Drop expired fits even if those old
+    # versions are never explicitly requested again.
+    now = time.time()
+    for stale, entry in list(_CACHE.items()):
+        if now - entry["ts"] > CACHE_TTL_SECONDS:
+            _CACHE.pop(stale, None)
+    _CACHE[key] = {"ts": now, "value": copy.deepcopy(value)}
     return value
 
 
@@ -139,7 +145,7 @@ def _standardize_ohlcv(df: Optional[pd.DataFrame]) -> pd.DataFrame:
     # The fallback providers also come through here. Never roll the forecast
     # cutoff back, or invent the last close, when the newest bar is unusable.
     valid = standardized["Close"].gt(0) & np.isfinite(standardized["Close"])
-    if not valid.iloc[-1]:
+    if not valid.fillna(False).iloc[-1]:
         return standardized.iloc[0:0]
     standardized = standardized.loc[valid].copy()
     standardized["Open"] = standardized["Open"].ffill().bfill().fillna(standardized["Close"])
@@ -595,14 +601,24 @@ def calculate_metrics(actual: np.ndarray, predicted: np.ndarray) -> Dict[str, fl
     }
 
 
-def _evaluation_metrics(actual: np.ndarray, predicted: np.ndarray) -> Dict[str, float]:
+def _one_step_pairs(actual, predicted, prior_close):
+    # Every one-step prediction is made at the preceding observed close.
+    if prior_close is None:
+        return actual[:-1], actual[1:], predicted[1:]
+    return np.r_[prior_close, actual[:-1]], actual, predicted
+
+
+def _evaluation_metrics(
+    actual: np.ndarray, predicted: np.ndarray, *, prior_close: Optional[float] = None,
+) -> Dict[str, float]:
     mae = mean_absolute_error(actual, predicted)
     rmse = math.sqrt(mean_squared_error(actual, predicted))
     mape = mean_absolute_percentage_error(actual, predicted) * 100
     r_squared = r2_score(actual, predicted)
-    if len(predicted) > 1:
-        pred_direction = np.sign(predicted[1:] - actual[:-1])
-        actual_direction = np.sign(np.diff(actual))
+    cutoffs, realized, forecasts = _one_step_pairs(actual, predicted, prior_close)
+    if len(cutoffs):
+        pred_direction = np.sign(forecasts - cutoffs)
+        actual_direction = np.sign(realized - cutoffs)
         directional_accuracy = float(np.mean(pred_direction == actual_direction) * 100)
     else:
         directional_accuracy = 0.0
@@ -615,8 +631,12 @@ def _evaluation_metrics(actual: np.ndarray, predicted: np.ndarray) -> Dict[str, 
     }
 
 
-def calculate_trading_returns(predictions: np.ndarray, actuals: np.ndarray, initial_capital: float = 10000) -> Optional[Dict[str, Any]]:
-    if len(predictions) < 2:
+def calculate_trading_returns(
+    predictions: np.ndarray, actuals: np.ndarray, initial_capital: float = 10000,
+    *, prior_close: Optional[float] = None,
+) -> Optional[Dict[str, Any]]:
+    cutoffs, realized, forecasts = _one_step_pairs(actuals, predictions, prior_close)
+    if not len(cutoffs):
         return None
 
     capital = float(initial_capital)
@@ -624,10 +644,8 @@ def calculate_trading_returns(predictions: np.ndarray, actuals: np.ndarray, init
     portfolio_values = [float(initial_capital)]
     num_trades = 0
 
-    for index in range(len(predictions) - 1):
-        actual_price = float(actuals[index])
-        pred_return = (predictions[index + 1] - actual_price) / actual_price if actual_price > 0 else 0.0
-        next_price = float(actuals[index + 1])
+    for actual_price, next_price, prediction in zip(cutoffs, realized, forecasts):
+        pred_return = (prediction - actual_price) / actual_price if actual_price > 0 else 0.0
 
         if pred_return > 0.005 and shares == 0 and capital > 0:
             shares = capital / actual_price
@@ -644,7 +662,7 @@ def calculate_trading_returns(predictions: np.ndarray, actuals: np.ndarray, init
         capital = shares * float(actuals[-1])
 
     total_return = ((capital - initial_capital) / initial_capital) * 100
-    buy_hold_final = (initial_capital / float(actuals[0])) * float(actuals[-1])
+    buy_hold_final = (initial_capital / float(cutoffs[0])) * float(actuals[-1])
     buy_hold_return = ((buy_hold_final - initial_capital) / initial_capital) * 100
     returns_series = np.diff(portfolio_values) / np.maximum(np.array(portfolio_values[:-1]), 1e-9)
     sharpe_ratio = (np.mean(returns_series) / np.std(returns_series)) * math.sqrt(TRADING_DAYS_PER_YEAR) if np.std(returns_series) > 0 else 0.0
@@ -662,7 +680,7 @@ def calculate_trading_returns(predictions: np.ndarray, actuals: np.ndarray, init
         "sharpe_ratio": round(float(sharpe_ratio), 2),
         "max_drawdown": round(max_drawdown, 2),
         "num_trades": int(num_trades),
-        "portfolio_values": [round(float(value), 2) for value in portfolio_values],
+        "portfolio_values": [round(float(value), 2) for value in portfolio_values[-len(actuals):]],
     }
 
 
@@ -817,6 +835,7 @@ def _prepare_cv_frames(
 
     ml_models = _build_ml_models()
     ml_fcst = _build_mlforecast(ml_models)
+
     def capture_features(features):
         # h=1 and one series. The final callback is the exact last scored row.
         explanation_context["latest"] = features.copy()
@@ -901,6 +920,7 @@ def rolling_window_backtest(
     }
     # Freeze calibration before scoring. ds and cutoff are one-based session numbers.
     first_cutoff = int(merged_cv["cutoff"].iloc[0])
+    prior_close = float(ohlcv["Close"].iloc[first_cutoff - 1])
     ensemble_weights = _ensemble_weights_from_recent_cv(ohlcv.iloc[:first_cutoff], normalized_ticker)
     model_predictions["ensemble"] = _compute_weighted_ensemble(model_predictions, ensemble_weights)
 
@@ -934,15 +954,14 @@ def rolling_window_backtest(
             continue
         payload = {
             "predictions": [round(float(prediction), 2) for prediction in predictions],
-            "metrics": _evaluation_metrics(actuals, predictions),
+            "metrics": _evaluation_metrics(actuals, predictions, prior_close=prior_close),
         }
         if model_name in explainability:
             payload["explainability"] = explainability[model_name]
         results["models"][model_name] = payload
 
     results["returns"] = calculate_trading_returns(
-        np.asarray(results["models"]["ensemble"]["predictions"], dtype=float),
-        actuals,
+        model_predictions["ensemble"], actuals, prior_close=prior_close,
     )
     results["best_model"] = min(
         results["models"].items(),

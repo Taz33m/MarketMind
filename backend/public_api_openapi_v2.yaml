@@ -799,7 +799,7 @@ components:
       type: object
       properties:
         symbol: { type: string, example: AAPL }
-        featureSpecVersion: { type: string, example: prediction-stack-v2 }
+        featureSpecVersion: { type: string, example: prediction-stack-v3 }
         testPeriod:
           $ref: '#/components/schemas/EvaluationTestPeriodV2'
         bestModel: { type: string, nullable: true, example: ensemble }

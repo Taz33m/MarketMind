@@ -95,6 +95,15 @@ class ForecastRegressionTests(unittest.TestCase):
         self.assertEqual(p._evaluation_metrics(actual, above_market)["directional_accuracy"], 100)
         self.assertEqual(p.calculate_trading_returns(above_market, actual)["final_value"], 10200)
 
+    def test_mm08_first_scored_day_uses_the_last_training_close(self):
+        actual = np.array([100., 100.])
+        forecast = np.array([99., 100.])
+        self.assertEqual(p._evaluation_metrics(actual, forecast, prior_close=90)["directional_accuracy"], 100)
+        result = p.calculate_trading_returns(forecast, actual, prior_close=90)
+        self.assertEqual(result["num_trades"], 1)
+        self.assertEqual(result["portfolio_values"], [11111.11, 11111.11])
+        self.assertEqual(result["total_return"], result["buy_hold_return"])
+
     def test_mm15_preserve_large_move_and_withhold_unusable_last_bar(self):
         import data_fetcher
         data = bars(395)

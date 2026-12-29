@@ -48,7 +48,7 @@ This document defines the exact data requirements for professional backtesting a
 ## 2. Feature Engineering (Versioned Feature Spec)
 
 ### Feature Spec Version
-`prediction-stack-v2`
+`prediction-stack-v3`
 
 The upgraded stack no longer relies on an "always 42 features" rule. Instead it uses a versioned forecasting feature specification orchestrated through `MLForecast`, with the exact realized feature columns depending on the active lag/rolling transforms.
 
@@ -225,6 +225,10 @@ Win Rate             = % of profitable trades
 ```
 
 ### Directional Accuracy
+Each one-session forecast and realized move uses the preceding observed close as its baseline.
+The first forecast uses the last training close. A flat move is a separate direction.
+Trading signals and the buy-and-hold benchmark start at that same cutoff.
+
 ```python
 Correct Direction    = % of times predicted up/down correctly
 Correct Ups          = True positives

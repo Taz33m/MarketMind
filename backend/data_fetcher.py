@@ -168,7 +168,7 @@ def validate_and_clean_data(df):
     df = df.sort_index().copy()
     close = pd.to_numeric(df["Close"], errors="coerce")
     valid = close.gt(0) & close.lt(float("inf"))
-    if not valid.iloc[-1]:
+    if not valid.fillna(False).iloc[-1]:
         return None
     df["Close"] = close
     df = df.loc[valid].ffill()
