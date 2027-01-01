@@ -9,7 +9,7 @@ const lab = {
   peer: "AMD",
 };
 const kitURL =
-  "https://github.com/barbarakotlan/MarketMind/releases/download/agent-v0.1.0/MarketMind-Agent-v0.1.0.zip";
+  "https://github.com/barbarakotlan/MarketMind/releases/download/v1.0.0/MarketMind-Agent-v1.0.0.zip";
 const lessons = {
   ensemble: "Ensemble weights",
   returns: "Price returns",
@@ -114,7 +114,7 @@ const assistants = {
   Other: null,
 };
 const agentGuide =
-  "https://github.com/barbarakotlan/MarketMind/blob/agent-v0.1.0/packages/agent/README.md";
+  "https://github.com/barbarakotlan/MarketMind/blob/v1.0.0/packages/agent/README.md";
 
 function setupPanel() {
   const host = lab.host;
@@ -126,10 +126,10 @@ function setupPanel() {
   const command = manual
     ? "node dist/marketmind.cjs setup"
     : cli + ' -- node "$PWD/dist/marketmind.cjs" mcp';
-  const request = `Help me connect the read-only MarketMind demo to ${host} on this computer. Check for Node.js 20+ and the ${host} CLI. Explain any missing prerequisites. Download ${kitURL} and verify SHA-256 5e2e95ec9f86065dad70e8edc8ec60d9db451b797b0df113225adc0300e854b8 before extracting to a permanent user folder. Stop on a mismatch. Ask before modifying settings and preserve existing servers. Register the local MCP server with ${cli} -- node "<absolute path to dist/marketmind.cjs>" mcp. Use offline mode without keys. Verify registration and tell me how to restart and try marketmind_quote for NVDA.`;
+  const request = `Help me connect the read-only MarketMind demo to ${host} on this computer. Check for Node.js 20+ and the ${host} CLI. Explain any missing prerequisites. Download ${kitURL} and verify SHA-256 893b7d7d27eeb8349a0a29877c0981b507059aea1d99804756bb5e9820e32887 before extracting to a permanent user folder. Stop on a mismatch. Ask before modifying settings and preserve existing servers. Register the local MCP server with ${cli} -- node "<absolute path to dist/marketmind.cjs>" mcp. Use offline mode without keys. Verify registration and tell me how to restart and try marketmind_quote for NVDA.`;
   return `
     <h2>${icon("layers")}Use MarketMind inside your agent</h2>
-    <p>Set up five read-only tools for future chats on your computer. They use simulated data and need no API key.</p>
+    <p>Choose the assistant you use on your computer. The kit includes five read-only tools, a CLI and an agent skill. It runs offline with Node.js&nbsp;20+.</p>
     <div class="lab-actions">${["Codex", "Claude Code", "Other"].map((name) => `<button data-host="${name}" aria-pressed="${host === name}">${name}</button>`).join("")}</div>
     ${
       manual
@@ -138,11 +138,13 @@ function setupPanel() {
       <button id="setup-copy" class="agent-cta">Copy setup request for ${host}</button>
       <details><summary>Review the setup request</summary><textarea readonly aria-label="Setup request">${request}</textarea></details>`
     }
+    <a class="link kit-download" href="${kitURL}">Download the agent kit · v1.0.0 ZIP ${icon("arrow-up-right")}</a>
     <details class="manual" ${manual ? "open" : ""}><summary>Set up manually</summary>
-      <ol><li><a href="${kitURL}">Download the agent kit ${icon("arrow-up-right")}</a>Extract the ZIP to a permanent folder. Use Node.js 20+.</li>
-      <li>Open a terminal in that folder${manual ? "" : " with the " + host + " CLI installed (macOS, Linux or PowerShell)"}.
+      <ol><li>Extract the ZIP to a permanent folder. Open the folder containing <strong>dist</strong>.</li>
+      <li>Open a terminal in that folder${manual ? "" : " with the " + host + " CLI installed"}.
       <code>${command}</code><button id="command-copy" class="link">Copy command</button></li>
       <li>${manual ? "Add the printed server configuration to an assistant that supports local MCP over stdio. " : ""}Restart your assistant and ask it to use MarketMind to look up NVDA. The demo price is $187.62.</li></ol>
+      <p>Check the version in the same folder.<code>node dist/marketmind.cjs --version</code> You should see 1.0.0.</p>
       <a href="${agentGuide}" class="link" target="_blank" rel="noopener">Full setup guide ${icon("arrow-up-right")}</a>
     </details>
     <div role="status" id="copied"></div>`;
@@ -167,6 +169,7 @@ function chatPanel(current, peers, result) {
       <label>Stock<select id="lab-stock">${agentOptions(tickers(MarketMindDemo.symbols), current)}</select></label>
       ${lab.action === "compare" ? `<label>Compare with<select id="lab-peer">${agentOptions(tickers(peers), lab.peer)}</select></label>` : ""}
     </div>
+    <button class="link see-result" type="button">See the example ↓</button>
     <div class="destination">Choose your assistant</div>
     <div class="lab-actions">${Object.keys(assistants)
       .map(
@@ -193,7 +196,7 @@ function renderAgent(focusId) {
       <div class="agent-modes">${["chat", "tools"].map((mode) => `<button data-mode="${mode}" aria-pressed="${mode === lab.mode}">${mode === "chat" ? "Ask in chat" : "Connect tools"}</button>`).join("")}</div>
       ${chat ? chatPanel(current, peers, result) : setupPanel()}
     </section>
-    <section class="lab lab-output">
+    <section class="lab lab-output" tabindex="-1" aria-label="Sample result">
       ${
         chat
           ? `<h2>${logo(selected)}${selected.name} · ${current}</h2><h3>${result.title}</h3>${result.html}`
@@ -201,7 +204,7 @@ function renderAgent(focusId) {
        <p>Start a fresh chat with your agent and ask</p>
        <div class="math">Use MarketMind to compare NVDA and AMD. Show me how you calculated each projected return.</div>
        ${labResult(MarketMindDemo.sample("NVDA"), "compare", "AMD").html}
-       <p>These are sample results. You can also ask for a quote, explore a forecast, take a lesson or backtest two simple strategies.</p>
+       <p>Once connected, ask for a quote, a forecast, a lesson or a backtest using the simulated data.</p>
        <button class="link" id="try-example">Try this example here ${icon("arrow-right")}</button>`
       }
     </section>`;
@@ -228,10 +231,14 @@ function renderAgent(focusId) {
         renderAgent("#" + select.id);
       }),
   );
-  if (chat)
+  if (chat) {
+    $(".see-result").onclick = () => {
+      $(".lab-output").focus({ preventScroll: true });
+      $(".lab-output").scrollIntoView({ block: "start" });
+    };
     $("#copy-prompt").onclick = () =>
       copyAgentText($(".lab textarea"), assistants[lab.assistant]);
-  else {
+  } else {
     if ($("#setup-copy"))
       $("#setup-copy").onclick = () => copyAgentText($(".lab textarea"));
     $("#command-copy").onclick = () => copyAgentText($(".manual code"));

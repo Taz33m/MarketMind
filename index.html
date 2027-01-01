@@ -4,7 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#030712" />
-    <title>MarketMind · Interactive demo</title>
+    <title>MarketMind · Learn how markets work</title>
+    <link rel="canonical" href="https://taz33m.github.io/MarketMind/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MarketMind" />
+    <meta property="og:title" content="MarketMind · Put forecasts to the test" />
+    <meta property="og:url" content="https://taz33m.github.io/MarketMind/" />
+    <meta property="og:description" content="Explore a simulated stock, calculate a seven-session forecast and try a lesson with your agent. No sign-in required." />
+    <meta property="og:image" content="https://taz33m.github.io/MarketMind/social-preview.png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="MarketMind demo showing a simulated NVDA price and seven-session forecast" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://taz33m.github.io/MarketMind/social-preview.png" />
     <meta
       name="description"
       content="Explore six stocks, compare seven-session forecasts and inspect a paper portfolio. A read-only MarketMind demo with simulated data."
@@ -70,14 +82,18 @@
           <h1>Market overview</h1>
           <div class="asof">Simulated data <b>·</b> Oct 31, 2025</div>
         </div>
-        <button id="search">
+        <button id="search" aria-label="Search stocks">
           <i data-i="search"></i><span>Search stocks</span><kbd>/</kbd>
         </button>
       </div>
       <div id="workspace"></div>
       <footer>
-        MarketMind <span>·</span> Illustrative data only <span>·</span> No live
-        trades or investment advice
+        <div class="resources">
+          <a href="https://youtu.be/0USu8dRtBpk" target="_blank" rel="noopener">Watch the 60-second film</a>
+          <a href="https://github.com/barbarakotlan/MarketMind/tree/v1.0.0/docs/benchmarks" target="_blank" rel="noopener">Historical results</a>
+          <a href="https://github.com/barbarakotlan/MarketMind/releases/tag/v1.0.0" target="_blank" rel="noopener">MarketMind v1.0.0</a>
+        </div>
+        Simulated data <span>·</span> Read-only demo <span>·</span> For education and research
       </footer>
     </main>
     <dialog aria-labelledby="dialogTitle"><div id="modal"></div></dialog>

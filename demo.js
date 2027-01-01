@@ -260,7 +260,9 @@ function priceChart(forecasts) {
       ["Previous close", money(s.prices.at(-2))],
     ]
       .map(([k, v]) => `<div><small>${k}</small><strong>${v}</strong></div>`)
-      .join("")}</div></section>`;
+      .join("")}</div>
+    ${forecasts || projected ? `<a href="#agent" id="weight-lesson" class="link">Calculate the ${money(s.paths[0].at(-1))} forecast ${icon("arrow-right")}</a>` : ""}
+    </section>`;
 }
 function draw() {
   const box = $(".plot");
@@ -381,7 +383,7 @@ function forecastSummary() {
 }
 function table() {
   const s = selected;
-  return `<section class="table"><h2>Model comparison</h2><p>Projected closes for ${s.symbol} · Select a row to change the chart.</p>
+  return `<section class="table"><h2>Model comparison</h2><p>Choose a row to plot that model’s forecast for ${s.symbol}. Each weight sets how much the estimate contributes to the ensemble.</p>
     <div class="scroll"><table><thead><tr><th>Model</th><th>Weight</th>${futureDays.map((d) => `<th>${date(d)}</th>`).join("")}<th>Change</th></tr></thead>
     <tbody>${s.paths.map((path, i) => `<tr class="${i === model ? "active" : ""}" data-model="${i}"><td><button aria-pressed="${i === model}">${models[i]}</button></td><td>${i ? weights[i - 1] * 100 + "%" : "100%"}</td>${path.map((p) => `<td>${money(p)}</td>`).join("")}<td>${delta((path.at(-1) / s.price - 1) * 100)}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
@@ -472,6 +474,9 @@ function openDialog(searching) {
 }
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-stock],[data-model],button");
+  if (e.target.closest("#weight-lesson")) {
+    Object.assign(lab, { mode: "chat", action: "learn", topic: "ensemble" });
+  }
   if (e.target.closest("#ask-agent")) {
     lab.mode = "chat";
     lab.action = "forecast";
