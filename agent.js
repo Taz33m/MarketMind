@@ -114,7 +114,7 @@ const assistants = {
   Other: null,
 };
 const agentGuide =
-  "https://github.com/Taz33m/MarketMind/blob/v1.0.0/packages/agent/README.md";
+  "https://github.com/Taz33m/MarketMind/blob/main/packages/agent/README.md";
 
 function setupPanel() {
   const host = lab.host;
