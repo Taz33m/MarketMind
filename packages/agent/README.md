@@ -7,7 +7,7 @@ itself is optional and may have its own service requirements.
 
 ## Start with the standalone kit
 
-Download **MarketMind-Agent-v1.0.0.zip** from the [release assets](https://github.com/barbarakotlan/MarketMind/releases/latest). It contains the CLI, local MCP server and skill. Extract it into a permanent folder, open a terminal in the folder containing `dist` and run
+Download **MarketMind-Agent-v1.0.0.zip** from the [release assets](https://github.com/Taz33m/MarketMind/releases/latest). It contains the CLI, local MCP server and skill. Extract it into a permanent folder, open a terminal in the folder containing `dist` and run
 
 ```sh
 node dist/marketmind.cjs --version
@@ -76,7 +76,7 @@ The rolling exercise uses the final 20 sessions. For each one it predicts
 the next close from the previous five closes' mean, or by adding the prior
 five-session average daily dollar change to the last close. It rounds each
 estimate to cents and scores the absolute miss and direction relative to
-the previous close. For the actual backend ensemble, see the [historical comparison](https://github.com/barbarakotlan/MarketMind/tree/main/docs/benchmarks) on a separate five-stock dataset.
+the previous close. For the actual backend ensemble, see the [historical comparison](https://github.com/Taz33m/MarketMind/tree/main/docs/benchmarks) on a separate five-stock dataset.
 
 ## Optional connected research
 

@@ -749,7 +749,7 @@ Cross-Origin Resource Sharing (CORS) is enabled for all origins in development m
 ## 📞 Support
 
 For API support and questions:
-- **GitHub Issues:** [bjk2023/MarketMind](https://github.com/bjk2023/MarketMind)
+- **GitHub Issues:** [Taz33m/MarketMind](https://github.com/Taz33m/MarketMind/issues)
 - **Documentation:** See README.md
 
 ---

@@ -8,10 +8,10 @@
 
 An open-source workspace for market research, forecasting and paper trading.
 
-[**Watch the 60-second film**](https://youtu.be/0USu8dRtBpk) &nbsp;·&nbsp; [**Try the demo**](https://taz33m.github.io/MarketMind/) &nbsp;·&nbsp; [**Connect your agent**](https://taz33m.github.io/MarketMind/#agent) &nbsp;·&nbsp; [**Get the release**](https://github.com/barbarakotlan/MarketMind/releases/latest)
+[**Watch the 60-second film**](https://youtu.be/0USu8dRtBpk) &nbsp;·&nbsp; [**Try the demo**](https://taz33m.github.io/MarketMind/) &nbsp;·&nbsp; [**Connect your agent**](https://taz33m.github.io/MarketMind/#agent) &nbsp;·&nbsp; [**Get the release**](https://github.com/Taz33m/MarketMind/releases/latest)
 
-[![Backend checks](https://github.com/barbarakotlan/MarketMind/actions/workflows/backend-deterministic-checks.yml/badge.svg?branch=main)](https://github.com/barbarakotlan/MarketMind/actions/workflows/backend-deterministic-checks.yml)
-[![Frontend checks](https://github.com/barbarakotlan/MarketMind/actions/workflows/frontend-checks.yml/badge.svg?branch=main)](https://github.com/barbarakotlan/MarketMind/actions/workflows/frontend-checks.yml)
+[![Backend checks](https://github.com/Taz33m/MarketMind/actions/workflows/backend-deterministic-checks.yml/badge.svg?branch=main)](https://github.com/Taz33m/MarketMind/actions/workflows/backend-deterministic-checks.yml)
+[![Frontend checks](https://github.com/Taz33m/MarketMind/actions/workflows/frontend-checks.yml/badge.svg?branch=main)](https://github.com/Taz33m/MarketMind/actions/workflows/frontend-checks.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6cc0e5.svg)](./LICENSE)
 
 <a href="https://youtu.be/0USu8dRtBpk"><img src="./docs/media/film-loop.webp" alt="MarketMindAI is asked what would break a bullish NVDA thesis, checks its sources, and writes a memo that says what would prove it wrong. Select to watch the film." width="100%"></a>
@@ -57,7 +57,7 @@ An open-source workspace for market research, forecasting and paper trading.
 
 Give your AI assistant MarketMind's forecasts and lessons through a local MCP server, or use the same tools from the command line. The kit covers six simulated stocks and works offline with Node.js 20 or later. It needs no account or API key.
 
-Download **MarketMind-Agent-v1.0.0.zip** from the [release assets](https://github.com/barbarakotlan/MarketMind/releases/latest). Extract it and open a terminal in the folder containing `dist`.
+Download **MarketMind-Agent-v1.0.0.zip** from the [release assets](https://github.com/Taz33m/MarketMind/releases/latest). Extract it and open a terminal in the folder containing `dist`.
 
 ```sh
 node dist/marketmind.cjs --version
@@ -106,7 +106,7 @@ You need Python 3.12 and Node.js 24 or later. On macOS, XGBoost also needs `brew
 **1. Get the code and create the environment files**
 
 ```sh
-git clone https://github.com/barbarakotlan/MarketMind.git
+git clone https://github.com/Taz33m/MarketMind.git
 cd MarketMind
 cp .env.example .env
 cp frontend/.env.example frontend/.env
@@ -210,7 +210,7 @@ To learn the codebase, follow one feature from its page component through `api.j
 
 ## About
 
-MarketMind began as an open source course project at Rensselaer Polytechnic Institute and was developed over two semesters.
+MarketMind began as an [open source course project](https://github.com/barbarakotlan/MarketMind) at Rensselaer Polytechnic Institute and was developed over two semesters. The [original issues](https://github.com/barbarakotlan/MarketMind/issues?q=is%3Aissue) and [pull requests](https://github.com/barbarakotlan/MarketMind/pulls?q=is%3Apr) are preserved there.
 
 **Lead engineer:** [Tazeem M.](https://github.com/Taz33m)
 
