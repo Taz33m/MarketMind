@@ -444,7 +444,7 @@ function openDialog(searching) {
     `<div class="row"><h2 id="dialogTitle">${searching ? "Search stocks" : "About this demo"}</h2><button class="icon" aria-label="Close" id="close">${icon("x")}</button></div>` +
     (searching
       ? `<input type="search" placeholder="Company or symbol" aria-label="Company or symbol"><div id="results"></div>`
-      : `<p>Explore six companies in a simulated market as of October 31, 2025. All prices, holdings and model forecasts are fictional.</p><p>Pick a stock, inspect its chart and compare five sample models. The AI panel shows prewritten examples. Connect your agent runs local exercises and lets you copy a prompt or download the agent kit. The paper portfolio is read-only.</p><p>This page makes no market or AI requests and saves no account data. It does not provide investment advice.</p><a class="link" target="_blank" rel="noopener" href="https://github.com/barbarakotlan/MarketMind">Explore the full project ${icon("arrow-up-right")}</a>`);
+      : `<p>Explore six companies in a simulated market as of October 31, 2025. All prices, holdings and model forecasts are fictional.</p><p>Pick a stock, inspect its chart and compare five sample models. The AI panel shows prewritten examples. Connect your agent runs local exercises and lets you copy a prompt or download the agent kit. The paper portfolio is read-only.</p><p>This page makes no market or AI requests and saves no account data. It does not provide investment advice.</p><a class="link" target="_blank" rel="noopener" href="https://github.com/Taz33m/MarketMind">Explore the full project ${icon("arrow-up-right")}</a>`);
   $("#close").onclick = () => dialog.close();
   dialog.showModal();
   if (!searching) return;

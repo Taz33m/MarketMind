@@ -9,7 +9,7 @@ const lab = {
   peer: "AMD",
 };
 const kitURL =
-  "https://github.com/barbarakotlan/MarketMind/releases/download/v1.0.0/MarketMind-Agent-v1.0.0.zip";
+  "https://github.com/Taz33m/MarketMind/releases/download/v1.0.0/MarketMind-Agent-v1.0.0.zip";
 const lessons = {
   ensemble: "Ensemble weights",
   returns: "Price returns",
@@ -114,7 +114,7 @@ const assistants = {
   Other: null,
 };
 const agentGuide =
-  "https://github.com/barbarakotlan/MarketMind/blob/v1.0.0/packages/agent/README.md";
+  "https://github.com/Taz33m/MarketMind/blob/v1.0.0/packages/agent/README.md";
 
 function setupPanel() {
   const host = lab.host;
